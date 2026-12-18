@@ -1,0 +1,3264 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>야외 봉사 플래너 — 시간 · 재방문 · 성서 연구 · 대본</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    }
+    html, body {
+      font-family: var(--font-sans);
+      background-color: #f1f5f9;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .safe-pb { padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-in { animation: fadeIn 0.18s ease-out; }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .pulse-dot { animation: pulseDot 1.3s ease-in-out infinite; }
+    .cal-day-active { box-shadow: inset 0 0 0 2px #2563eb; }
+    .modal-backdrop {
+      background: rgba(15, 23, 42, 0.52);
+      backdrop-filter: blur(2px);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-100 text-slate-900">
+
+  <!-- Top App Header -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div class="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <i data-lucide="compass" class="w-4 h-4"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-bold leading-tight truncate text-slate-900">야외 봉사 플래너</h1>
+          <p id="header-subtitle" class="text-[11px] text-slate-500 leading-tight truncate hidden sm:block">야외 봉사 통합 플래너</p>
+        </div>
+      </div>
+
+      <!-- Desktop Navigation -->
+      <nav class="hidden md:flex items-center gap-0.5 shrink-0" aria-label="주 메뉴">
+        <button data-nav="today" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs lg:text-sm font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition">
+          <i data-lucide="timer" class="w-4 h-4 shrink-0"></i><span>오늘</span>
+        </button>
+        <button data-nav="calendar" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs lg:text-sm font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition">
+          <i data-lucide="calendar-days" class="w-4 h-4 shrink-0"></i><span>달력</span>
+        </button>
+        <button data-nav="rv" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs lg:text-sm font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition">
+          <i data-lucide="map-pin" class="w-4 h-4 shrink-0"></i><span>재방문</span>
+          <span id="nav-rv-count" class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600">0</span>
+        </button>
+        <button data-nav="bs" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs lg:text-sm font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition">
+          <i data-lucide="book-open" class="w-4 h-4 shrink-0"></i><span>성서연구</span>
+          <span id="nav-bs-count" class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600">0</span>
+        </button>
+        <button data-nav="scripts" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs lg:text-sm font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition">
+          <i data-lucide="message-square-quote" class="w-4 h-4 shrink-0"></i><span>대본</span>
+        </button>
+        <button data-nav="bookmarks" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs lg:text-sm font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition">
+          <i data-lucide="folder-heart" class="w-4 h-4 shrink-0"></i><span>즐겨찾기</span>
+        </button>
+      </nav>
+
+      <!-- Right Actions -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="mini-timer-pill" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold tabular-nums transition" title="타이머 화면으로 이동">
+          <span id="mini-timer-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span id="mini-timer-text">00:00:00</span>
+        </button>
+        <a href="https://www.jw.org/ko/" target="_blank" rel="noopener noreferrer" class="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 transition" title="JW.ORG 한국어 열기">JW.ORG</a>
+        <a href="https://wol.jw.org/ko/wol/h/r8/lp-ko" target="_blank" rel="noopener noreferrer" class="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 transition" title="WOL 온라인 라이브러리 열기">WOL</a>
+        <button id="btn-open-sync" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center gap-1 whitespace-nowrap shrink-0 transition" title="클라우드 동기화 및 설정">
+          <i data-lucide="cloud" class="w-4 h-4 text-blue-600 shrink-0"></i>
+          <span class="hidden xl:inline">동기화·설정</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 pt-4 pb-24 md:pb-8">
+    <!-- View: Today & Timer -->
+    <section id="view-today" class="view-section space-y-4 fade-in"></section>
+
+    <!-- View: Calendar & Report -->
+    <section id="view-calendar" class="view-section hidden space-y-4 fade-in"></section>
+
+    <!-- View: Return Visits -->
+    <section id="view-rv" class="view-section hidden space-y-4 fade-in"></section>
+
+    <!-- View: Bible Studies -->
+    <section id="view-bs" class="view-section hidden space-y-4 fade-in"></section>
+
+    <!-- View: Scripts -->
+    <section id="view-scripts" class="view-section hidden space-y-4 fade-in"></section>
+
+    <!-- View: Bookmarks (Chrome-style folders) -->
+    <section id="view-bookmarks" class="view-section hidden space-y-4 fade-in"></section>
+
+    <!-- View: Sync & Settings -->
+    <section id="view-sync" class="view-section hidden space-y-4 fade-in"></section>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 safe-pb" aria-label="모바일 하단 메뉴">
+    <div class="grid grid-cols-6 h-16">
+      <button data-nav="today" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium">
+        <i data-lucide="timer" class="w-4 h-4"></i><span>오늘</span>
+      </button>
+      <button data-nav="calendar" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium">
+        <i data-lucide="calendar-days" class="w-4 h-4"></i><span>달력</span>
+      </button>
+      <button data-nav="rv" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium">
+        <i data-lucide="map-pin" class="w-4 h-4"></i><span>재방문</span>
+      </button>
+      <button data-nav="bs" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium">
+        <i data-lucide="book-open" class="w-4 h-4"></i><span>성서연구</span>
+      </button>
+      <button data-nav="scripts" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium">
+        <i data-lucide="message-square-quote" class="w-4 h-4"></i><span>대본</span>
+      </button>
+      <button data-nav="bookmarks" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium">
+        <i data-lucide="folder-heart" class="w-4 h-4"></i><span>즐겨찾기</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Reusable Modal Container -->
+  <div id="modal-root" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center modal-backdrop p-0 sm:p-4">
+    <div id="modal-panel" class="bg-white w-full sm:max-w-lg sm:rounded-2xl rounded-t-2xl shadow-2xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden fade-in"></div>
+  </div>
+
+  <!-- Image Lightbox -->
+  <div id="lightbox-root" class="hidden fixed inset-0 z-[60] bg-slate-950/90 flex flex-col items-center justify-center p-4">
+    <button id="lightbox-close" class="self-end mb-3 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-sm flex items-center gap-1.5">
+      <i data-lucide="x" class="w-4 h-4"></i> 닫기
+    </button>
+    <img id="lightbox-img" src="" alt="첨부 이미지 확대 보기" class="max-w-full max-h-[78vh] rounded-xl object-contain shadow-2xl" />
+    <p id="lightbox-caption" class="mt-3 text-xs text-slate-300 text-center max-w-md"></p>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed top-16 right-4 left-4 sm:left-auto sm:w-80 z-[70] flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const STORAGE_KEY = 'field_service_planner_v2_clean';
+      const todayISO = () => {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      };
+      const shiftDaysISO = (baseISO, deltaDays) => {
+        const d = new Date(baseISO + 'T00:00:00');
+        d.setDate(d.getDate() + deltaDays);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      };
+      const uid = (prefix = 'id') => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+      const nowTimeHM = (ts = Date.now()) => {
+        const d = new Date(ts);
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      };
+
+      const escapeHtml = (str) => String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+      const formatHMS = (ms) => {
+        const totalSec = Math.max(0, Math.floor(ms / 1000));
+        const h = Math.floor(totalSec / 3600);
+        const m = Math.floor((totalSec % 3600) / 60);
+        const s = totalSec % 60;
+        return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      };
+
+      const formatMinutesKR = (totalMin) => {
+        const min = Math.max(0, Math.round(totalMin));
+        const h = Math.floor(min / 60);
+        const m = min % 60;
+        if (h === 0) return `${m}분`;
+        if (m === 0) return `${h}시간`;
+        return `${h}시간 ${m}분`;
+      };
+
+      function getNaverMapQuery(item) {
+        return (item.address || item.name || '').trim();
+      }
+      function getNaverMapWebUrl(query, customUrl = '') {
+        if (customUrl && /^https?:\/\//i.test(customUrl.trim())) return customUrl.trim();
+        return `https://map.naver.com/p/search/${encodeURIComponent(query || '')}`;
+      }
+      function getNaverMapAppSearchUrl(query) {
+        const q = (query || '').trim();
+        if (!q) return 'nmap://map?appname=field_service_planner';
+        return `nmap://search?query=${encodeURIComponent(q)}&appname=field_service_planner`;
+      }
+      function getNaverMapAppRouteUrl(query) {
+        const q = (query || '').trim();
+        if (!q) return 'nmap://map?appname=field_service_planner';
+        return `nmap://route/public?dname=${encodeURIComponent(q)}&appname=field_service_planner`;
+      }
+      function getNaverMapSafeSearchUrl(query) {
+        const q = (query || '').trim();
+        return q ? `https://map.naver.com/p/search/${encodeURIComponent(q)}` : 'https://map.naver.com/';
+      }
+
+      const daysBetween = (fromISO, toISO = todayISO()) => {
+        if (!fromISO) return null;
+        const a = new Date(fromISO + 'T00:00:00');
+        const b = new Date(toISO + 'T00:00:00');
+        return Math.round((b - a) / 86400000);
+      };
+
+      const SCRIPT_CATEGORIES = [
+        '호별 봉사',
+        '재방문',
+        '성서 연구',
+        '전시대·거리 봉사',
+        '전화 봉사',
+        '편지 봉사',
+        '비공식 증거'
+      ];
+
+      const VISIT_TYPES = [
+        '첫 방문',
+        '재방문',
+        '성서 연구',
+        '비종교적 대화',
+        '부재·연락 실패'
+      ];
+
+      const KR_HOLIDAYS = {
+        // 2026 대한민국 공휴일 및 대체공휴일
+        '2026-01-01': '신정',
+        '2026-02-16': '설날 연휴',
+        '2026-02-17': '설날',
+        '2026-02-18': '설날 연휴',
+        '2026-03-01': '3·1절',
+        '2026-03-02': '대체공휴일',
+        '2026-05-01': '노동절',
+        '2026-05-05': '어린이날',
+        '2026-05-24': '부처님오신날',
+        '2026-05-25': '대체공휴일',
+        '2026-06-03': '지방선거일',
+        '2026-06-06': '현충일',
+        '2026-07-17': '제헌절',
+        '2026-08-15': '광복절',
+        '2026-08-17': '대체공휴일',
+        '2026-09-24': '추석 연휴',
+        '2026-09-25': '추석',
+        '2026-09-26': '추석 연휴',
+        '2026-10-03': '개천절',
+        '2026-10-05': '대체공휴일',
+        '2026-10-09': '한글날',
+        '2026-12-25': '성탄절',
+        // 2027 대한민국 공휴일 및 대체공휴일
+        '2027-01-01': '신정',
+        '2027-02-06': '설날 연휴',
+        '2027-02-07': '설날',
+        '2027-02-08': '설날 연휴',
+        '2027-02-09': '대체공휴일',
+        '2027-03-01': '3·1절',
+        '2027-05-01': '노동절',
+        '2027-05-03': '대체공휴일',
+        '2027-05-05': '어린이날',
+        '2027-05-13': '부처님오신날',
+        '2027-06-06': '현충일',
+        '2027-07-17': '제헌절',
+        '2027-07-19': '대체공휴일',
+        '2027-08-15': '광복절',
+        '2027-08-16': '대체공휴일',
+        '2027-09-14': '추석 연휴',
+        '2027-09-15': '추석',
+        '2027-09-16': '추석 연휴',
+        '2027-10-03': '개천절',
+        '2027-10-04': '대체공휴일',
+        '2027-10-09': '한글날',
+        '2027-10-11': '대체공휴일',
+        '2027-12-25': '성탄절',
+        '2027-12-27': '대체공휴일'
+      };
+
+      const FIXED_HOLIDAYS_MD = {
+        '01-01': '신정',
+        '03-01': '3·1절',
+        '05-01': '노동절',
+        '05-05': '어린이날',
+        '06-06': '현충일',
+        '07-17': '제헌절',
+        '08-15': '광복절',
+        '10-03': '개천절',
+        '10-09': '한글날',
+        '12-25': '성탄절'
+      };
+
+      function getHolidayName(dateISO) {
+        if (KR_HOLIDAYS[dateISO]) return KR_HOLIDAYS[dateISO];
+        const y = dateISO.slice(0, 4);
+        if (y !== '2026' && y !== '2027') return FIXED_HOLIDAYS_MD[dateISO.slice(5)] || '';
+        return '';
+      }
+
+      const DEFAULT_EVENT_CATEGORIES = [
+        { id: 'ministry', label: '봉사 약속', color: 'bg-blue-500' },
+        { id: 'meeting', label: '집회·모임', color: 'bg-indigo-500' },
+        { id: 'visit', label: '양치는 방문·순회', color: 'bg-emerald-500' },
+        { id: 'family', label: '가족숭배·연구', color: 'bg-amber-500' },
+        { id: 'personal', label: '개인 일정', color: 'bg-rose-500' }
+      ];
+
+      function buildDefaultBookmarks() {
+        const folderNames = [
+          '봉사',
+          '연설',
+          '연구',
+          '성구 해설',
+          '예',
+          '경험담',
+          '양치는 방문',
+          '가족숭배',
+          '자료',
+          '장로모임',
+          '순회방문',
+          '비유',
+          '장로 모임',
+          '봉사 때 보여줄 만한 것',
+          'nas',
+          '개인연구'
+        ];
+        const folders = folderNames.map((name, i) => ({
+          id: `bf_${i + 1}`,
+          name,
+          parentId: null
+        }));
+        const items = [
+          {
+            id: 'bm_jw',
+            folderId: 'bf_1',
+            title: 'JW.ORG 한국어 공식 사이트',
+            url: 'https://www.jw.org/ko/',
+            type: 'link',
+            note: '출판물, 동영상, 뉴스 확인'
+          },
+          {
+            id: 'bm_wol',
+            folderId: 'bf_3',
+            title: 'WOL 워치타워 온라인 라이브러리',
+            url: 'https://wol.jw.org/ko/wol/h/r8/lp-ko',
+            type: 'article',
+            note: '성구·기사 검색 및 연구'
+          },
+          {
+            id: 'bm_jw_video',
+            folderId: 'bf_14',
+            title: 'JW.ORG 동영상 라이브러리',
+            url: 'https://www.jw.org/ko/%EB%9D%BC%EC%9D%B4%EB%B8%8C%EB%9F%AC%EB%A6%AC/%EB%8F%99%EC%98%81%EC%83%81/',
+            type: 'video',
+            note: '봉사 때 보여줄 동영상 찾기·다운로드'
+          }
+        ];
+        return { folders, items };
+      }
+
+      const NOTE_COLORS = [
+        { id: 'none', label: '없음', bg: 'bg-slate-200', dot: '' },
+        { id: 'blue', label: '파랑', bg: 'bg-blue-500', dot: 'bg-blue-500' },
+        { id: 'emerald', label: '초록', bg: 'bg-emerald-500', dot: 'bg-emerald-500' },
+        { id: 'amber', label: '노랑', bg: 'bg-amber-400', dot: 'bg-amber-400' },
+        { id: 'rose', label: '빨강', bg: 'bg-rose-500', dot: 'bg-rose-500' }
+      ];
+
+      function buildDefaultState() {
+        return {
+          settings: {
+            publisherName: '',
+            monthlyGoalHours: 0,
+            annualGoalHours: 0,
+            syncProvider: 'gdrive',
+            syncAccountLabel: '',
+            backupReminderDays: 60,
+            lastBackupDate: '',
+            categories: [
+              { id: 'ministry', name: '야외 봉사', enabled: true, includeInReport: true, color: '#2563eb' },
+              { id: 'other1', name: 'LDC·건축', enabled: false, includeInReport: true, color: '#0d9488' },
+              { id: 'other2', name: '기타 임명', enabled: false, includeInReport: false, color: '#7c3aed' }
+            ]
+          },
+          timer: {
+            status: 'idle',
+            categoryId: 'ministry',
+            startedAt: null,
+            activeSegmentStart: null,
+            accumulatedMs: 0,
+            segments: []
+          },
+          events: [],
+          bookmarks: { folders: [], items: [] },
+          dailyLogs: [],
+          returnVisits: [],
+          bibleStudies: [],
+          scripts: []
+        };
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return buildDefaultState();
+          const parsed = JSON.parse(raw);
+          const def = buildDefaultState();
+          return {
+            settings: { ...def.settings, ...(parsed.settings || {}) },
+            timer: { ...def.timer, ...(parsed.timer || {}) },
+            dailyLogs: Array.isArray(parsed.dailyLogs) ? parsed.dailyLogs : def.dailyLogs,
+            events: Array.isArray(parsed.events) ? parsed.events : def.events,
+            bookmarks: parsed.bookmarks && Array.isArray(parsed.bookmarks.folders) ? parsed.bookmarks : def.bookmarks,
+            returnVisits: Array.isArray(parsed.returnVisits) ? parsed.returnVisits : def.returnVisits,
+            bibleStudies: Array.isArray(parsed.bibleStudies) ? parsed.bibleStudies : def.bibleStudies,
+            scripts: Array.isArray(parsed.scripts) ? parsed.scripts : def.scripts
+          };
+        } catch (e) {
+          return buildDefaultState();
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          toast('저장 공간이 부족할 수 있습니다. 큰 이미지는 줄이거나 백업해 주세요.', 'amber');
+        }
+      }
+
+      let state = loadState();
+
+      // UI Navigation & ephemeral view state
+      const ui = {
+        view: 'today', // 'today' | 'calendar' | 'rv' | 'bs' | 'scripts' | 'sync'
+        calMonth: todayISO().slice(0, 7),
+        selectedDate: todayISO(),
+        rvSearch: '',
+        rvFilter: 'all', // 'all' | 'active' | 'due' | 'inactive'
+        bsSearch: '',
+        bsFilter: 'all',
+        selectedContact: null, // { kind: 'rv'|'bs', id: string }
+        contactTab: 'visits', // 'visits' | 'prep' | 'images'
+        scriptCategory: '전체',
+        scriptSearch: '',
+        scriptFavOnly: false,
+        bmFolderId: null, // null = root
+        bmSearch: ''
+      };
+
+      let timerInterval = null;
+
+      // ---------- Toast & Lightbox ----------
+      function toast(msg, type = 'blue') {
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        const colors = {
+          blue: 'bg-slate-900 text-white',
+          emerald: 'bg-emerald-600 text-white',
+          amber: 'bg-amber-500 text-white',
+          rose: 'bg-rose-600 text-white'
+        };
+        el.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium fade-in ${colors[type] || colors.blue}`;
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => el.remove(), 260);
+        }, 2800);
+      }
+
+      function openLightbox(src, caption = '') {
+        document.getElementById('lightbox-img').src = src;
+        document.getElementById('lightbox-caption').textContent = caption;
+        document.getElementById('lightbox-root').classList.remove('hidden');
+      }
+      function closeLightbox() {
+        document.getElementById('lightbox-root').classList.add('hidden');
+        document.getElementById('lightbox-img').src = '';
+      }
+      document.getElementById('lightbox-close').addEventListener('click', closeLightbox);
+      document.getElementById('lightbox-root').addEventListener('click', (e) => {
+        if (e.target.id === 'lightbox-root') closeLightbox();
+      });
+
+      // ---------- Modal ----------
+      function openModal(html, onReady) {
+        const root = document.getElementById('modal-root');
+        const panel = document.getElementById('modal-panel');
+        panel.innerHTML = html;
+        root.classList.remove('hidden');
+        if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+        if (onReady) onReady(panel);
+      }
+      function closeModal() {
+        document.getElementById('modal-root').classList.add('hidden');
+        document.getElementById('modal-panel').innerHTML = '';
+      }
+      document.getElementById('modal-root').addEventListener('click', (e) => {
+        if (e.target.id === 'modal-root') closeModal();
+      });
+
+      function openConfirmModal(title, message, confirmLabel, onConfirm, danger = false) {
+        openModal(`
+          <div class="p-5 space-y-4">
+            <div class="flex items-start gap-3">
+              <div class="w-10 h-10 rounded-full ${danger ? 'bg-rose-100 text-rose-600' : 'bg-blue-100 text-blue-600'} flex items-center justify-center shrink-0">
+                <i data-lucide="${danger ? 'trash-2' : 'help-circle'}" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h3 class="text-base font-bold text-slate-900">${escapeHtml(title)}</h3>
+                <p class="text-sm text-slate-600 mt-1">${escapeHtml(message)}</p>
+              </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" id="cm-cancel" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">취소</button>
+              <button type="button" id="cm-ok" class="px-4 py-2 rounded-xl text-sm font-semibold text-white ${danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-blue-600 hover:bg-blue-700'}">${escapeHtml(confirmLabel)}</button>
+            </div>
+          </div>
+        `, (panel) => {
+          panel.querySelector('#cm-cancel').addEventListener('click', closeModal);
+          panel.querySelector('#cm-ok').addEventListener('click', () => {
+            closeModal();
+            onConfirm();
+          });
+        });
+      }
+
+      // ---------- Image Compression Utility ----------
+      function compressImageFile(file, maxSize = 1000, quality = 0.72) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('이미지 읽기 실패'));
+          reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('이미지 디코딩 실패'));
+            img.onload = () => {
+              let { width, height } = img;
+              if (width > maxSize || height > maxSize) {
+                const ratio = Math.min(maxSize / width, maxSize / height);
+                width = Math.round(width * ratio);
+                height = Math.round(height * ratio);
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = width;
+              canvas.height = height;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, width, height);
+              try {
+                resolve(canvas.toDataURL('image/jpeg', quality));
+              } catch (err) {
+                resolve(reader.result);
+              }
+            };
+            img.src = reader.result;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      // ---------- Timer Logic ----------
+      function getTimerElapsedMs() {
+        const t = state.timer;
+        if (t.status === 'running' && t.activeSegmentStart) {
+          return t.accumulatedMs + (Date.now() - t.activeSegmentStart);
+        }
+        return t.accumulatedMs;
+      }
+
+      function getTimerPausedTotalMs() {
+        const now = Date.now();
+        return state.timer.segments
+          .filter((seg) => seg.type === 'pause')
+          .reduce((acc, seg) => acc + ((seg.end || now) - seg.start), 0);
+      }
+
+      function startTimer() {
+        const now = Date.now();
+        if (state.timer.status === 'idle') {
+          state.timer.startedAt = now;
+          state.timer.accumulatedMs = 0;
+          state.timer.segments = [{ type: 'work', start: now, end: null }];
+        } else if (state.timer.status === 'paused') {
+          const lastSeg = state.timer.segments[state.timer.segments.length - 1];
+          if (lastSeg && lastSeg.type === 'pause' && !lastSeg.end) lastSeg.end = now;
+          state.timer.segments.push({ type: 'work', start: now, end: null });
+        }
+        state.timer.status = 'running';
+        state.timer.activeSegmentStart = now;
+        saveState();
+        startTicking();
+        renderCurrentView();
+        toast('봉사 타이머를 시작했습니다.', 'emerald');
+      }
+
+      function pauseTimer() {
+        if (state.timer.status !== 'running') return;
+        const now = Date.now();
+        state.timer.accumulatedMs += (now - state.timer.activeSegmentStart);
+        const lastSeg = state.timer.segments[state.timer.segments.length - 1];
+        if (lastSeg && lastSeg.type === 'work' && !lastSeg.end) lastSeg.end = now;
+        state.timer.segments.push({ type: 'pause', start: now, end: null });
+        state.timer.activeSegmentStart = null;
+        state.timer.status = 'paused';
+        saveState();
+        renderCurrentView();
+        toast('일시정지되었습니다. 식사·휴식 시간은 제외됩니다.', 'amber');
+      }
+
+      function resetTimer() {
+        state.timer = {
+          status: 'idle',
+          categoryId: state.timer.categoryId || 'ministry',
+          startedAt: null,
+          activeSegmentStart: null,
+          accumulatedMs: 0,
+          segments: []
+        };
+        saveState();
+        stopTicking();
+        renderCurrentView();
+        updateMiniTimerPill();
+      }
+
+      function openSaveTimerModal() {
+        const elapsedMs = getTimerElapsedMs();
+        const elapsedMin = Math.max(1, Math.round(elapsedMs / 60000));
+        const h = Math.floor(elapsedMin / 60);
+        const m = elapsedMin % 60;
+        const pausedMin = Math.round(getTimerPausedTotalMs() / 60000);
+        const workRanges = state.timer.segments
+          .filter((s) => s.type === 'work')
+          .map((s) => `${nowTimeHM(s.start)}~${nowTimeHM(s.end || Date.now())}`)
+          .join(', ');
+        const categories = state.settings.categories.filter((c) => c.enabled);
+
+        openModal(`
+          <div class="p-5 space-y-4 overflow-y-auto">
+            <div class="flex items-center justify-between">
+              <h3 class="text-lg font-bold text-slate-900">오늘 봉사 기록 저장</h3>
+              <button type="button" id="st-close" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="rounded-xl bg-blue-50 border border-blue-100 p-3 text-sm text-blue-900 space-y-1">
+              <div class="flex justify-between">
+                <span>실제 측정 시간</span>
+                <strong class="tabular-nums">${formatHMS(elapsedMs)}</strong>
+              </div>
+              <div class="flex justify-between text-xs text-blue-700">
+                <span>제외된 휴식·점심 시간</span>
+                <span class="tabular-nums">${formatMinutesKR(pausedMin)}</span>
+              </div>
+              ${workRanges ? `<div class="text-xs text-blue-700 pt-1">봉사 구간: ${escapeHtml(workRanges)}</div>` : ''}
+            </div>
+            <form id="st-form" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">날짜</label>
+                <input type="date" name="date" value="${todayISO()}" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">시간</label>
+                  <input type="number" name="hours" min="0" max="24" value="${h}" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">분</label>
+                  <input type="number" name="minutes" min="0" max="59" value="${m}" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">시간 유형</label>
+                <select name="categoryId" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  ${categories.map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === state.timer.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">오늘 메모</label>
+                <textarea name="note" rows="2" placeholder="예: 오전 호별 봉사, 점심 휴식 후 재방문" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">${escapeHtml(workRanges ? `봉사 구간: ${workRanges}${pausedMin > 0 ? ` (휴식 ${pausedMin}분 제외)` : ''}` : '')}</textarea>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" id="st-cancel" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">취소</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">달력에 저장 & 타이머 초기화</button>
+              </div>
+            </form>
+          </div>
+        `, (panel) => {
+          panel.querySelector('#st-close').addEventListener('click', closeModal);
+          panel.querySelector('#st-cancel').addEventListener('click', closeModal);
+          panel.querySelector('#st-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const totalMin = (parseInt(fd.get('hours'), 10) || 0) * 60 + (parseInt(fd.get('minutes'), 10) || 0);
+            if (totalMin <= 0) {
+              toast('1분 이상 입력해 주세요.', 'amber');
+              return;
+            }
+            state.dailyLogs.push({
+              id: uid('log'),
+              date: fd.get('date') || todayISO(),
+              minutes: totalMin,
+              plannedMinutes: 0,
+              categoryId: fd.get('categoryId') || 'ministry',
+              note: (fd.get('note') || '').trim(),
+              noteColor: 'blue'
+            });
+            resetTimer();
+            closeModal();
+            toast(`달력에 ${formatMinutesKR(totalMin)}을(를) 저장했습니다.`, 'emerald');
+          });
+        });
+      }
+
+      function updateMiniTimerPill() {
+        const pill = document.getElementById('mini-timer-pill');
+        const dot = document.getElementById('mini-timer-dot');
+        const txt = document.getElementById('mini-timer-text');
+        if (!pill) return;
+        const show = state.timer.status !== 'idle' && ui.view !== 'today';
+        if (show) {
+          pill.classList.remove('hidden');
+          pill.classList.add('flex');
+          const isRunning = state.timer.status === 'running';
+          pill.className = `flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold tabular-nums transition ${isRunning ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`;
+          dot.className = `w-2 h-2 rounded-full ${isRunning ? 'bg-emerald-500 pulse-dot' : 'bg-amber-500'}`;
+          txt.textContent = formatHMS(getTimerElapsedMs());
+        } else {
+          pill.classList.add('hidden');
+          pill.classList.remove('flex');
+        }
+      }
+
+      function tickTimerDOM() {
+        const display = document.getElementById('timer-display');
+        const pauseDisplay = document.getElementById('timer-paused-display');
+        if (display) display.textContent = formatHMS(getTimerElapsedMs());
+        if (pauseDisplay) pauseDisplay.textContent = formatHMS(getTimerPausedTotalMs());
+        updateMiniTimerPill();
+      }
+
+      function startTicking() {
+        stopTicking();
+        timerInterval = setInterval(tickTimerDOM, 500);
+      }
+
+      function stopTicking() {
+        if (timerInterval) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+        }
+      }
+
+      // ---------- Calculations ----------
+      function getMonthSummary(ym) {
+        const logs = state.dailyLogs.filter((l) => l.date.startsWith(ym));
+        const byCat = {};
+        let totalMinutes = 0;
+        let reportMinutes = 0;
+        logs.forEach((l) => {
+          byCat[l.categoryId] = (byCat[l.categoryId] || 0) + (l.minutes || 0);
+          totalMinutes += (l.minutes || 0);
+          const cat = state.settings.categories.find((c) => c.id === l.categoryId);
+          if (!cat || cat.includeInReport) reportMinutes += (l.minutes || 0);
+        });
+        const rvVisitsThisMonth = state.returnVisits.reduce((acc, c) => {
+          return acc + c.visits.filter((v) => v.date.startsWith(ym) && v.type !== '부재·연락 실패' && v.type !== '비종교적 대화').length;
+        }, 0);
+        const activeStudiesThisMonth = state.bibleStudies.filter((c) => c.status === 'active').length;
+        const studySessionsThisMonth = state.bibleStudies.reduce((acc, c) => {
+          return acc + c.visits.filter((v) => v.date.startsWith(ym)).length;
+        }, 0);
+        return { totalMinutes, reportMinutes, byCat, rvVisitsThisMonth, activeStudiesThisMonth, studySessionsThisMonth };
+      }
+
+      function getContactLastVisitDate(contact) {
+        if (!contact.visits || contact.visits.length === 0) return null;
+        return contact.visits.map((v) => v.date).sort().reverse()[0];
+      }
+
+      function getHeatBadge(lastVisitDate) {
+        const days = daysBetween(lastVisitDate);
+        if (days === null) return { label: '방문 전', cls: 'bg-slate-100 text-slate-600' };
+        if (days <= 7) return { label: `${days === 0 ? '오늘' : days + '일 전'}`, cls: 'bg-emerald-50 text-emerald-700 border border-emerald-200' };
+        if (days <= 14) return { label: `${days}일 전`, cls: 'bg-amber-50 text-amber-700 border border-amber-200' };
+        if (days <= 30) return { label: `${days}일 전`, cls: 'bg-orange-50 text-orange-700 border border-orange-200' };
+        return { label: `${days}일 전`, cls: 'bg-rose-50 text-rose-700 border border-rose-200' };
+      }
+
+      // ---------- Navigation ----------
+      function switchView(viewName, preserveContact = false) {
+        ui.view = viewName;
+        if (!preserveContact && viewName !== 'rv' && viewName !== 'bs') {
+          ui.selectedContact = null;
+        }
+        document.querySelectorAll('.view-section').forEach((sec) => {
+          sec.classList.toggle('hidden', sec.id !== `view-${viewName}`);
+        });
+        document.querySelectorAll('.nav-btn').forEach((btn) => {
+          const active = btn.dataset.nav === viewName;
+          btn.className = `nav-btn px-2.5 py-1.5 rounded-lg text-xs lg:text-sm font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition ${active ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-100'}`;
+        });
+        document.querySelectorAll('.mobile-nav-btn').forEach((btn) => {
+          const active = btn.dataset.nav === viewName;
+          btn.className = `mobile-nav-btn flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition ${active ? 'text-blue-600 font-bold' : 'text-slate-500'}`;
+        });
+        renderCurrentView();
+        updateMiniTimerPill();
+      }
+
+      function updateNavCounts() {
+        const rvEl = document.getElementById('nav-rv-count');
+        const bsEl = document.getElementById('nav-bs-count');
+        if (rvEl) rvEl.textContent = String(state.returnVisits.length);
+        if (bsEl) bsEl.textContent = String(state.bibleStudies.length);
+      }
+
+      function renderCurrentView() {
+        updateNavCounts();
+        if (ui.view === 'today') renderTodayView();
+        else if (ui.view === 'calendar') renderCalendarView();
+        else if (ui.view === 'rv') renderContactsView('rv');
+        else if (ui.view === 'bs') renderContactsView('bs');
+        else if (ui.view === 'scripts') renderScriptsView();
+        else if (ui.view === 'bookmarks') renderBookmarksView();
+        else if (ui.view === 'sync') renderSyncView();
+        if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+      }
+
+      // ---------- View 1: Today & Timer ----------
+      function renderTodayView() {
+        const el = document.getElementById('view-today');
+        const t = state.timer;
+        const ym = todayISO().slice(0, 7);
+        const summary = getMonthSummary(ym);
+        const goalMin = (state.settings.monthlyGoalHours || 15) * 60;
+        const pct = goalMin > 0 ? Math.min(100, Math.round((summary.reportMinutes / goalMin) * 100)) : 0;
+        const categories = state.settings.categories.filter((c) => c.enabled);
+
+        const todayStr = todayISO();
+        const dueRV = state.returnVisits.filter((c) => c.status === 'active' && c.nextVisitDate && c.nextVisitDate <= todayStr);
+        const dueBS = state.bibleStudies.filter((c) => c.status === 'active' && c.nextVisitDate && c.nextVisitDate <= todayStr);
+
+        const statusBadge = t.status === 'running'
+          ? '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-100 text-xs font-semibold"><span class="w-2 h-2 rounded-full bg-emerald-300 pulse-dot"></span>봉사 기록 중</span>'
+          : t.status === 'paused'
+            ? '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400/25 text-amber-100 text-xs font-semibold"><span class="w-2 h-2 rounded-full bg-amber-300"></span>일시정지 (휴식·식사 중)</span>'
+            : '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-blue-100 text-xs font-semibold">대기 중</span>';
+
+        const segHtml = t.segments.length > 0 ? `
+          <div class="mt-4 pt-3 border-t border-white/15">
+            <p class="text-[11px] font-semibold text-blue-100 mb-2">오늘 타이머 기록 구간</p>
+            <div class="flex flex-wrap gap-1.5">
+              ${t.segments.map((s) => {
+                const startT = nowTimeHM(s.start);
+                const endT = s.end ? nowTimeHM(s.end) : '진행중';
+                return s.type === 'work'
+                  ? `<span class="px-2 py-0.5 rounded-md bg-emerald-500/25 text-emerald-50 text-xs tabular-nums">봉사 ${startT}~${endT}</span>`
+                  : `<span class="px-2 py-0.5 rounded-md bg-amber-400/25 text-amber-50 text-xs tabular-nums">휴식 ${startT}~${endT}</span>`;
+              }).join('')}
+            </div>
+          </div>
+        ` : '';
+
+        el.innerHTML = `
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <!-- Timer Hero Card -->
+            <div class="lg:col-span-7 rounded-2xl bg-gradient-to-br from-blue-700 via-blue-600 to-indigo-700 text-white p-5 sm:p-6 shadow-md">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p class="text-xs text-blue-100 font-medium">${escapeHtml(todayStr)} · 실시간 봉사 타이머</p>
+                  <div class="mt-1">${statusBadge}</div>
+                </div>
+                <select id="timer-category-select" ${t.status !== 'idle' ? 'disabled' : ''} class="bg-white/15 text-white border border-white/25 rounded-lg px-2.5 py-1.5 text-xs font-medium focus:outline-none">
+                  ${categories.map((c) => `<option value="${escapeHtml(c.id)}" class="text-slate-900" ${c.id === t.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                </select>
+              </div>
+
+              <div class="my-6 text-center">
+                <div id="timer-display" class="text-5xl sm:text-6xl font-bold tracking-tight tabular-nums">${formatHMS(getTimerElapsedMs())}</div>
+                <p class="text-xs text-blue-100 mt-2 flex items-center justify-center gap-2">
+                  <span>제외된 휴식·점심 시간</span>
+                  <span id="timer-paused-display" class="font-semibold tabular-nums">${formatHMS(getTimerPausedTotalMs())}</span>
+                </p>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-center gap-2.5">
+                ${t.status === 'idle' ? `
+                  <button id="btn-timer-start" class="flex-1 sm:flex-none min-w-[140px] px-5 py-3 rounded-xl bg-white text-blue-700 hover:bg-blue-50 font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
+                    <i data-lucide="play" class="w-4 h-4"></i> 봉사 시작
+                  </button>
+                ` : ''}
+                ${t.status === 'running' ? `
+                  <button id="btn-timer-pause" class="flex-1 sm:flex-none min-w-[130px] px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
+                    <i data-lucide="pause" class="w-4 h-4"></i> 일시정지
+                  </button>
+                  <button id="btn-timer-save" class="flex-1 sm:flex-none min-w-[130px] px-5 py-3 rounded-xl bg-white text-blue-700 hover:bg-blue-50 font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
+                    <i data-lucide="check-circle-2" class="w-4 h-4"></i> 종료·저장
+                  </button>
+                ` : ''}
+                ${t.status === 'paused' ? `
+                  <button id="btn-timer-resume" class="flex-1 sm:flex-none min-w-[130px] px-5 py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-900 font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
+                    <i data-lucide="play" class="w-4 h-4"></i> 다시 시작
+                  </button>
+                  <button id="btn-timer-save" class="flex-1 sm:flex-none min-w-[130px] px-5 py-3 rounded-xl bg-white text-blue-700 hover:bg-blue-50 font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
+                    <i data-lucide="check-circle-2" class="w-4 h-4"></i> 종료·저장
+                  </button>
+                ` : ''}
+                ${t.status !== 'idle' ? `
+                  <button id="btn-timer-reset" class="px-3.5 py-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-medium flex items-center justify-center gap-1.5 transition" title="초기화">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                  </button>
+                ` : ''}
+              </div>
+              <p class="text-[11px] text-blue-100/90 text-center mt-3">예: 오전 9~12시 봉사 → 점심 때 <strong>일시정지</strong> → 오후 1시 <strong>다시 시작</strong></p>
+              ${segHtml}
+            </div>
+
+            <!-- Monthly Progress Card -->
+            <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-4">
+              <div>
+                <div class="flex items-center justify-between">
+                  <h2 class="text-sm font-bold text-slate-900">${escapeHtml(ym.replace('-', '년 '))}월 요약</h2>
+                  <button id="today-go-cal" class="text-xs font-semibold text-blue-600 hover:underline flex items-center gap-0.5">
+                    달력 보기 <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+                <div class="mt-3 flex items-end justify-between">
+                  <div>
+                    <p class="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums">${formatMinutesKR(summary.reportMinutes)}</p>
+                    <p class="text-xs text-slate-500 mt-0.5">목표 ${state.settings.monthlyGoalHours}시간 중 ${pct}% 달성</p>
+                  </div>
+                  <button id="today-quick-log" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 flex items-center gap-1">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i> 수동 기록
+                  </button>
+                </div>
+                <div class="mt-3 h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                  <div class="h-full rounded-full bg-blue-600 transition-all" style="width:${pct}%"></div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2.5">
+                <button id="stat-go-rv" class="p-3 rounded-xl bg-amber-50 border border-amber-100 hover:bg-amber-100/60 text-left transition">
+                  <p class="text-[11px] font-medium text-amber-800">재방문</p>
+                  <p class="text-xl font-bold text-amber-900 tabular-nums mt-0.5">${state.returnVisits.length}<span class="text-xs font-normal ml-0.5">곳</span></p>
+                </button>
+                <button id="stat-go-bs" class="p-3 rounded-xl bg-emerald-50 border border-emerald-100 hover:bg-emerald-100/60 text-left transition">
+                  <p class="text-[11px] font-medium text-emerald-800">성서 연구</p>
+                  <p class="text-xl font-bold text-emerald-900 tabular-nums mt-0.5">${summary.activeStudiesThisMonth}<span class="text-xs font-normal ml-0.5">건</span></p>
+                </button>
+                <button id="stat-go-sc" class="p-3 rounded-xl bg-indigo-50 border border-indigo-100 hover:bg-indigo-100/60 text-left transition">
+                  <p class="text-[11px] font-medium text-indigo-800">봉사 대본</p>
+                  <p class="text-xl font-bold text-indigo-900 tabular-nums mt-0.5">${state.scripts.length}<span class="text-xs font-normal ml-0.5">개</span></p>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- JW.ORG & WOL Quick Connect Bar -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <a href="https://www.jw.org/ko/" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between p-3.5 rounded-2xl bg-white border border-blue-200 hover:bg-blue-50 transition shadow-sm">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0"><i data-lucide="globe" class="w-4 h-4"></i></div>
+                <div class="min-w-0">
+                  <p class="text-sm font-bold text-slate-900 truncate">JW.ORG 한국어</p>
+                  <p class="text-[11px] text-slate-500 truncate">동영상·출판물·다운로드</p>
+                </div>
+              </div>
+              <i data-lucide="external-link" class="w-4 h-4 text-blue-600 shrink-0"></i>
+            </a>
+            <a href="https://wol.jw.org/ko/wol/h/r8/lp-ko" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between p-3.5 rounded-2xl bg-white border border-indigo-200 hover:bg-indigo-50 transition shadow-sm">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0"><i data-lucide="library" class="w-4 h-4"></i></div>
+                <div class="min-w-0">
+                  <p class="text-sm font-bold text-slate-900 truncate">WOL 온라인 라이브러리</p>
+                  <p class="text-[11px] text-slate-500 truncate">성구·기사 검색 & 연구</p>
+                </div>
+              </div>
+              <i data-lucide="external-link" class="w-4 h-4 text-indigo-600 shrink-0"></i>
+            </a>
+            <button id="today-go-bm" class="flex items-center justify-between p-3.5 rounded-2xl bg-white border border-slate-200 hover:bg-slate-50 transition shadow-sm text-left">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-slate-800 text-white flex items-center justify-center shrink-0"><i data-lucide="folder-heart" class="w-4 h-4"></i></div>
+                <div class="min-w-0">
+                  <p class="text-sm font-bold text-slate-900 truncate">내 즐겨찾기 폴더</p>
+                  <p class="text-[11px] text-slate-500 truncate">폴더 ${state.bookmarks.folders.length}개 · 항목 ${state.bookmarks.items.length}개</p>
+                </div>
+              </div>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
+            </button>
+          </div>
+
+          <!-- Today's Scheduled Calls -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <i data-lucide="map-pin" class="w-4 h-4 text-amber-600"></i> 오늘·지연된 재방문
+                  <span class="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">${dueRV.length}</span>
+                </h3>
+                <button id="today-add-rv" class="text-xs font-semibold text-blue-600 hover:underline">+ 재방문 추가</button>
+              </div>
+              <div class="space-y-2">
+                ${dueRV.length === 0 ? `<p class="text-sm text-slate-400 py-4 text-center">오늘 예정된 재방문이 없습니다.</p>` :
+                  dueRV.map((c) => {
+                    const last = getContactLastVisitDate(c);
+                    const badge = getHeatBadge(last);
+                    const overdue = c.nextVisitDate < todayStr;
+                    return `
+                      <button data-open-contact="rv:${escapeHtml(c.id)}" class="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-2">
+                            <span class="font-bold text-sm text-slate-900 truncate">${escapeHtml(c.name)}</span>
+                            ${overdue ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">기한 지남</span>' : '<span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-bold">오늘</span>'}
+                          </div>
+                          <p class="text-xs text-slate-500 mt-0.5 line-clamp-1">${escapeHtml(c.prepNote || c.address || '준비 메모 없음')}</p>
+                        </div>
+                        <span class="text-[11px] px-2 py-0.5 rounded-full shrink-0 ${badge.cls}">${badge.label}</span>
+                      </button>
+                    `;
+                  }).join('')}
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <i data-lucide="book-open" class="w-4 h-4 text-emerald-600"></i> 오늘·지연된 성서 연구
+                  <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">${dueBS.length}</span>
+                </h3>
+                <button id="today-add-bs" class="text-xs font-semibold text-blue-600 hover:underline">+ 연구 추가</button>
+              </div>
+              <div class="space-y-2">
+                ${dueBS.length === 0 ? `<p class="text-sm text-slate-400 py-4 text-center">오늘 예정된 성서 연구가 없습니다.</p>` :
+                  dueBS.map((c) => {
+                    const last = getContactLastVisitDate(c);
+                    const badge = getHeatBadge(last);
+                    return `
+                      <button data-open-contact="bs:${escapeHtml(c.id)}" class="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 transition flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-2">
+                            <span class="font-bold text-sm text-slate-900 truncate">${escapeHtml(c.name)}</span>
+                            ${c.lesson ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">${escapeHtml(c.lesson)}</span>` : ''}
+                          </div>
+                          <p class="text-xs text-slate-500 mt-0.5 line-clamp-1">${escapeHtml(c.prepNote || c.course || '준비 메모 없음')}</p>
+                        </div>
+                        <span class="text-[11px] px-2 py-0.5 rounded-full shrink-0 ${badge.cls}">${badge.label}</span>
+                      </button>
+                    `;
+                  }).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+
+        // Bind Timer Controls
+        const catSel = el.querySelector('#timer-category-select');
+        if (catSel) catSel.addEventListener('change', (e) => {
+          state.timer.categoryId = e.target.value;
+          saveState();
+        });
+        const btnStart = el.querySelector('#btn-timer-start');
+        if (btnStart) btnStart.addEventListener('click', startTimer);
+        const btnPause = el.querySelector('#btn-timer-pause');
+        if (btnPause) btnPause.addEventListener('click', pauseTimer);
+        const btnResume = el.querySelector('#btn-timer-resume');
+        if (btnResume) btnResume.addEventListener('click', startTimer);
+        const btnSave = el.querySelector('#btn-timer-save');
+        if (btnSave) btnSave.addEventListener('click', openSaveTimerModal);
+        const btnReset = el.querySelector('#btn-timer-reset');
+        if (btnReset) btnReset.addEventListener('click', () => {
+          openConfirmModal('타이머 초기화', '현재 측정 중인 시간을 저장하지 않고 초기화할까요?', '초기화', resetTimer, true);
+        });
+
+        el.querySelector('#today-go-cal').addEventListener('click', () => switchView('calendar'));
+        const bmBtn = el.querySelector('#today-go-bm');
+        if (bmBtn) bmBtn.addEventListener('click', () => switchView('bookmarks'));
+        el.querySelector('#today-quick-log').addEventListener('click', () => openLogModal(todayISO()));
+        el.querySelector('#stat-go-rv').addEventListener('click', () => switchView('rv'));
+        el.querySelector('#stat-go-bs').addEventListener('click', () => switchView('bs'));
+        el.querySelector('#stat-go-sc').addEventListener('click', () => switchView('scripts'));
+        el.querySelector('#today-add-rv').addEventListener('click', () => openContactFormModal('rv'));
+        el.querySelector('#today-add-bs').addEventListener('click', () => openContactFormModal('bs'));
+
+        el.querySelectorAll('[data-open-contact]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const [kind, id] = btn.dataset.openContact.split(':');
+            ui.selectedContact = { kind, id };
+            ui.contactTab = 'visits';
+            switchView(kind, true);
+          });
+        });
+
+        if (state.timer.status === 'running') startTicking();
+      }
+
+      // ---------- View 2: Calendar & Report ----------
+      function renderCalendarView() {
+        const el = document.getElementById('view-calendar');
+        const [yStr, mStr] = ui.calMonth.split('-');
+        const year = parseInt(yStr, 10);
+        const month = parseInt(mStr, 10);
+        const firstDay = new Date(year, month - 1, 1).getDay();
+        const daysInMonth = new Date(year, month, 0).getDate();
+        const summary = getMonthSummary(ui.calMonth);
+        const goalMin = (state.settings.monthlyGoalHours || 15) * 60;
+        const pct = goalMin > 0 ? Math.min(100, Math.round((summary.reportMinutes / goalMin) * 100)) : 0;
+
+        // Build calendar cells
+        const cells = [];
+        for (let i = 0; i < firstDay; i++) cells.push('<div class="min-h-[62px] sm:min-h-[78px] bg-slate-50/60 rounded-lg"></div>');
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dateISO = `${ui.calMonth}-${String(d).padStart(2, '0')}`;
+          const dow = (firstDay + d - 1) % 7;
+          const holidayName = getHolidayName(dateISO);
+          const isRedDay = dow === 0 || Boolean(holidayName);
+          const dayLogs = state.dailyLogs.filter((l) => l.date === dateISO);
+          const dayEvents = (state.events || []).filter((ev) => ev.date === dateISO);
+          const dayMin = dayLogs.reduce((a, b) => a + (b.minutes || 0), 0);
+          const isSelected = dateISO === ui.selectedDate;
+          const isToday = dateISO === todayISO();
+          const dots = dayLogs
+            .filter((l) => l.noteColor && l.noteColor !== 'none')
+            .slice(0, 3)
+            .map((l) => {
+              const nc = NOTE_COLORS.find((c) => c.id === l.noteColor);
+              return nc && nc.dot ? `<span class="w-1.5 h-1.5 rounded-full ${nc.dot}"></span>` : '';
+            }).join('');
+
+          const numCls = isToday
+            ? 'w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center'
+            : isRedDay
+              ? 'text-rose-600'
+              : dow === 6
+                ? 'text-blue-600'
+                : 'text-slate-700';
+
+          cells.push(`
+            <button data-cal-date="${dateISO}" class="min-h-[70px] sm:min-h-[90px] p-1.5 rounded-lg border text-left flex flex-col justify-between transition overflow-hidden ${isSelected ? 'cal-day-active border-blue-500 bg-blue-50/50' : holidayName ? 'border-rose-200/80 bg-rose-50/35 hover:bg-rose-50/70' : 'border-slate-200 bg-white hover:bg-slate-50'}">
+              <div class="w-full space-y-0.5">
+                <div class="flex items-center justify-between w-full gap-0.5">
+                  <span class="text-xs font-bold shrink-0 ${numCls}">${d}</span>
+                  <div class="flex gap-0.5">${dots}</div>
+                </div>
+                ${holidayName ? `<p class="text-[9px] sm:text-[10px] font-semibold text-rose-600 leading-tight truncate">${escapeHtml(holidayName)}</p>` : ''}
+                ${dayEvents.slice(0, 1).map((ev) => `<p class="text-[9px] sm:text-[10px] px-1 rounded bg-slate-800/85 text-white leading-tight truncate">${escapeHtml(ev.title)}</p>`).join('')}
+                ${dayEvents.length > 1 ? `<p class="text-[9px] text-slate-500 leading-none">+${dayEvents.length - 1}</p>` : ''}
+              </div>
+              ${dayMin > 0 ? `<span class="text-[10px] sm:text-[11px] font-bold text-blue-700 tabular-nums leading-tight mt-0.5">${formatMinutesKR(dayMin)}</span>` : '<span class="text-[9px] text-transparent">-</span>'}
+            </button>
+          `);
+        }
+
+        const selLogs = state.dailyLogs.filter((l) => l.date === ui.selectedDate);
+        const selEvents = (state.events || []).filter((ev) => ev.date === ui.selectedDate).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+        const selHoliday = getHolidayName(ui.selectedDate);
+        const selTotal = selLogs.reduce((a, b) => a + (b.minutes || 0), 0);
+
+        el.innerHTML = `
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <!-- Monthly Calendar -->
+            <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div class="flex items-center gap-2">
+                  <button id="cal-prev" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+                  <h2 class="text-base sm:text-lg font-bold text-slate-900 min-w-[104px] text-center">${year}년 ${month}월</h2>
+                  <button id="cal-next" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+                  <button id="cal-today" class="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600">오늘</button>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button id="cal-add-event" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-semibold flex items-center gap-1">
+                    <i data-lucide="calendar-plus" class="w-4 h-4"></i> 일정 추가
+                  </button>
+                  <button id="cal-add-log" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1">
+                    <i data-lucide="plus" class="w-4 h-4"></i> 시간 추가
+                  </button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-7 gap-1 mb-1 text-center text-[11px] font-semibold text-slate-500">
+                <div class="text-rose-500">일</div><div>월</div><div>화</div><div>수</div><div>목</div><div>금</div><div class="text-blue-500">토</div>
+              </div>
+              <div class="grid grid-cols-7 gap-1">
+                ${cells.join('')}
+              </div>
+            </div>
+
+            <!-- Right Column: Monthly Report + Selected Day Logs -->
+            <div class="lg:col-span-4 space-y-4">
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+                <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <i data-lucide="bar-chart-3" class="w-4 h-4 text-blue-600"></i> ${month}월 봉사 보고 요약
+                </h3>
+                <div class="grid grid-cols-2 gap-2.5">
+                  <div class="p-3 rounded-xl bg-blue-50">
+                    <p class="text-[11px] text-blue-700 font-medium">보고 시간</p>
+                    <p class="text-lg font-bold text-blue-900 tabular-nums">${formatMinutesKR(summary.reportMinutes)}</p>
+                    <p class="text-[10px] text-blue-600">목표 대비 ${pct}%</p>
+                  </div>
+                  <div class="p-3 rounded-xl bg-emerald-50">
+                    <p class="text-[11px] text-emerald-700 font-medium">성서 연구</p>
+                    <p class="text-lg font-bold text-emerald-900 tabular-nums">${summary.activeStudiesThisMonth}건</p>
+                    <p class="text-[10px] text-emerald-600">이달 ${summary.studySessionsThisMonth}회 진행</p>
+                  </div>
+                </div>
+                <div class="text-xs text-slate-600 space-y-1 pt-1 border-t border-slate-100">
+                  <div class="flex justify-between"><span>이번 달 재방문 기록</span><strong class="tabular-nums">${summary.rvVisitsThisMonth}회</strong></div>
+                  ${state.settings.categories.filter((c) => c.enabled).map((c) => `
+                    <div class="flex justify-between">
+                      <span>${escapeHtml(c.name)}${c.includeInReport ? '' : ' (보고 제외)'}</span>
+                      <strong class="tabular-nums">${formatMinutesKR(summary.byCat[c.id] || 0)}</strong>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <h3 class="text-sm font-bold text-slate-900">${escapeHtml(ui.selectedDate)}</h3>
+                      ${selHoliday ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">${escapeHtml(selHoliday)}</span>` : ''}
+                    </div>
+                    <p class="text-xs text-slate-500">봉사 합계 <strong class="text-blue-700 tabular-nums">${formatMinutesKR(selTotal)}</strong> · 일정 ${selEvents.length}건</p>
+                  </div>
+                  <div class="flex gap-1 shrink-0">
+                    <button id="sel-day-add-ev" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-semibold">+ 일정</button>
+                    <button id="sel-day-add" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700">+ 시간</button>
+                  </div>
+                </div>
+                ${selEvents.length > 0 ? `
+                  <div class="space-y-1.5 pb-2 border-b border-slate-100">
+                    <p class="text-[11px] font-bold text-slate-500">일정</p>
+                    ${selEvents.map((ev) => {
+                      const cat = DEFAULT_EVENT_CATEGORIES.find((c) => c.id === ev.category);
+                      return `
+                        <div class="p-2.5 rounded-xl border border-slate-200 bg-white flex items-start justify-between gap-2">
+                          <div class="flex items-start gap-2 min-w-0">
+                            <span class="w-2 h-2 rounded-full mt-1.5 shrink-0 ${cat ? cat.color : 'bg-blue-500'}"></span>
+                            <div class="min-w-0">
+                              <p class="text-xs font-bold text-slate-900">${ev.time ? `<span class="text-blue-600 mr-1 tabular-nums">${escapeHtml(ev.time)}</span>` : ''}${escapeHtml(ev.title)}</p>
+                              ${ev.memo ? `<p class="text-[11px] text-slate-500 mt-0.5 whitespace-pre-wrap">${escapeHtml(ev.memo)}</p>` : ''}
+                            </div>
+                          </div>
+                          <div class="flex items-center gap-0.5 shrink-0">
+                            <button data-edit-ev="${escapeHtml(ev.id)}" class="p-1 rounded hover:bg-slate-100 text-slate-500"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                            <button data-del-ev="${escapeHtml(ev.id)}" class="p-1 rounded hover:bg-rose-50 text-rose-500"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : ''}
+                <div class="space-y-2">
+                  ${selLogs.length === 0 ? `<p class="text-xs text-slate-400 py-4 text-center">선택한 날짜에 기록이 없습니다.</p>` :
+                    selLogs.map((l) => {
+                      const cat = state.settings.categories.find((c) => c.id === l.categoryId);
+                      const nc = NOTE_COLORS.find((c) => c.id === l.noteColor);
+                      return `
+                        <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5">
+                          <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-1.5">
+                              ${nc && nc.dot ? `<span class="w-2 h-2 rounded-full ${nc.dot}"></span>` : ''}
+                              <span class="text-sm font-bold text-slate-900 tabular-nums">${formatMinutesKR(l.minutes)}</span>
+                              <span class="text-[11px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">${escapeHtml(cat ? cat.name : '야외 봉사')}</span>
+                            </div>
+                            <div class="flex items-center gap-1">
+                              <button data-edit-log="${escapeHtml(l.id)}" class="p-1 rounded hover:bg-white text-slate-500" title="수정"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                              <button data-del-log="${escapeHtml(l.id)}" class="p-1 rounded hover:bg-white text-rose-500" title="삭제"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                            </div>
+                          </div>
+                          ${l.note ? `<p class="text-xs text-slate-600 whitespace-pre-wrap">${escapeHtml(l.note)}</p>` : ''}
+                        </div>
+                      `;
+                    }).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+
+        el.querySelector('#cal-prev').addEventListener('click', () => {
+          const d = new Date(year, month - 2, 1);
+          ui.calMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+          renderCalendarView();
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+        });
+        el.querySelector('#cal-next').addEventListener('click', () => {
+          const d = new Date(year, month, 1);
+          ui.calMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+          renderCalendarView();
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+        });
+        el.querySelector('#cal-today').addEventListener('click', () => {
+          ui.selectedDate = todayISO();
+          ui.calMonth = ui.selectedDate.slice(0, 7);
+          renderCalendarView();
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+        });
+        el.querySelector('#cal-add-event').addEventListener('click', () => openEventModal(ui.selectedDate));
+        el.querySelector('#sel-day-add-ev').addEventListener('click', () => openEventModal(ui.selectedDate));
+        el.querySelector('#cal-add-log').addEventListener('click', () => openLogModal(ui.selectedDate));
+        el.querySelector('#sel-day-add').addEventListener('click', () => openLogModal(ui.selectedDate));
+        el.querySelectorAll('[data-edit-ev]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const existing = (state.events || []).find((ev) => ev.id === btn.dataset.editEv);
+            if (existing) openEventModal(existing.date, existing);
+          });
+        });
+        el.querySelectorAll('[data-del-ev]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.delEv;
+            openConfirmModal('일정 삭제', '이 일정을 삭제할까요?', '삭제', () => {
+              state.events = (state.events || []).filter((ev) => ev.id !== id);
+              saveState();
+              renderCalendarView();
+              if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+              toast('일정을 삭제했습니다.');
+            }, true);
+          });
+        });
+        el.querySelectorAll('[data-cal-date]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ui.selectedDate = btn.dataset.calDate;
+            renderCalendarView();
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          });
+        });
+        el.querySelectorAll('[data-edit-log]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const existing = state.dailyLogs.find((l) => l.id === btn.dataset.editLog);
+            if (existing) openLogModal(existing.date, existing);
+          });
+        });
+        el.querySelectorAll('[data-del-log]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.delLog;
+            openConfirmModal('기록 삭제', '이 날짜의 봉사 시간 기록을 삭제할까요?', '삭제', () => {
+              state.dailyLogs = state.dailyLogs.filter((l) => l.id !== id);
+              saveState();
+              renderCalendarView();
+              if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+              toast('기록을 삭제했습니다.');
+            }, true);
+          });
+        });
+      }
+
+      function openLogModal(defaultDate, existing = null) {
+        const categories = state.settings.categories.filter((c) => c.enabled);
+        const h = existing ? Math.floor(existing.minutes / 60) : 2;
+        const m = existing ? existing.minutes % 60 : 0;
+        const curColor = existing ? (existing.noteColor || 'blue') : 'blue';
+
+        openModal(`
+          <div class="p-5 space-y-4 overflow-y-auto">
+            <div class="flex items-center justify-between">
+              <h3 class="text-lg font-bold text-slate-900">${existing ? '봉사 시간 수정' : '봉사 시간 추가'}</h3>
+              <button type="button" id="lm-close" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form id="lm-form" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">날짜</label>
+                <input type="date" name="date" value="${escapeHtml(existing ? existing.date : defaultDate)}" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">시간</label>
+                  <input type="number" name="hours" min="0" max="24" value="${h}" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm tabular-nums" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">분</label>
+                  <input type="number" name="minutes" min="0" max="59" value="${m}" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm tabular-nums" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">시간 유형</label>
+                <select name="categoryId" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                  ${categories.map((c) => `<option value="${escapeHtml(c.id)}" ${existing && existing.categoryId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">달력 색상 표시 (일별 메모)</label>
+                <div class="flex items-center gap-2">
+                  ${NOTE_COLORS.map((c) => `
+                    <label class="cursor-pointer flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
+                      <input type="radio" name="noteColor" value="${c.id}" ${curColor === c.id ? 'checked' : ''} class="sr-only peer" />
+                      <span class="w-3 h-3 rounded-full ${c.bg} peer-checked:ring-2 peer-checked:ring-offset-1 peer-checked:ring-blue-600"></span>
+                      <span>${c.label}</span>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">메모</label>
+                <textarea name="note" rows="3" placeholder="예: 9-12시 봉사 후 점심, 재방문 2곳 방문" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">${escapeHtml(existing ? existing.note : '')}</textarea>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" id="lm-cancel" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700">취소</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">저장</button>
+              </div>
+            </form>
+          </div>
+        `, (panel) => {
+          panel.querySelector('#lm-close').addEventListener('click', closeModal);
+          panel.querySelector('#lm-cancel').addEventListener('click', closeModal);
+          panel.querySelector('#lm-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const totalMin = (parseInt(fd.get('hours'), 10) || 0) * 60 + (parseInt(fd.get('minutes'), 10) || 0);
+            if (totalMin <= 0) {
+              toast('1분 이상 입력해 주세요.', 'amber');
+              return;
+            }
+            const record = {
+              id: existing ? existing.id : uid('log'),
+              date: fd.get('date') || todayISO(),
+              minutes: totalMin,
+              plannedMinutes: existing ? existing.plannedMinutes : 0,
+              categoryId: fd.get('categoryId') || 'ministry',
+              note: (fd.get('note') || '').trim(),
+              noteColor: fd.get('noteColor') || 'blue'
+            };
+            if (existing) {
+              const idx = state.dailyLogs.findIndex((l) => l.id === existing.id);
+              if (idx >= 0) state.dailyLogs[idx] = record;
+            } else {
+              state.dailyLogs.push(record);
+            }
+            ui.selectedDate = record.date;
+            ui.calMonth = record.date.slice(0, 7);
+            saveState();
+            closeModal();
+            renderCurrentView();
+            toast(existing ? '봉사 시간을 수정했습니다.' : '봉사 시간을 추가했습니다.', 'emerald');
+          });
+        });
+      }
+
+      function openEventModal(defaultDate, existing = null) {
+        openModal(`
+          <div class="p-5 space-y-4 overflow-y-auto">
+            <div class="flex items-center justify-between">
+              <h3 class="text-lg font-bold text-slate-900">${existing ? '일정 수정' : '일정 추가'}</h3>
+              <button type="button" id="ev-close" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form id="ev-form" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">일정 제목 *</label>
+                <input name="title" required value="${escapeHtml(existing ? existing.title : '')}" placeholder="예: 토요일 오전 봉사 모임, 장로 모임" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">날짜</label>
+                  <input type="date" name="date" required value="${escapeHtml(existing ? existing.date : defaultDate)}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">시간 (선택)</label>
+                  <input type="time" name="time" value="${escapeHtml(existing ? (existing.time || '') : '09:30')}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">분류</label>
+                <select name="category" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                  ${DEFAULT_EVENT_CATEGORIES.map((c) => `<option value="${c.id}" ${(existing ? existing.category : 'ministry') === c.id ? 'selected' : ''}>${c.label}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">메모</label>
+                <textarea name="memo" rows="2" placeholder="장소, 동행자, 준비물 등" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">${escapeHtml(existing ? (existing.memo || '') : '')}</textarea>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" id="ev-cancel" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700">취소</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold">저장</button>
+              </div>
+            </form>
+          </div>
+        `, (panel) => {
+          panel.querySelector('#ev-close').addEventListener('click', closeModal);
+          panel.querySelector('#ev-cancel').addEventListener('click', closeModal);
+          panel.querySelector('#ev-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const title = (fd.get('title') || '').trim();
+            if (!title) return;
+            const rec = {
+              id: existing ? existing.id : uid('ev'),
+              date: fd.get('date') || defaultDate,
+              time: fd.get('time') || '',
+              title,
+              category: fd.get('category') || 'ministry',
+              memo: (fd.get('memo') || '').trim()
+            };
+            if (!state.events) state.events = [];
+            if (existing) {
+              const idx = state.events.findIndex((x) => x.id === existing.id);
+              if (idx >= 0) state.events[idx] = rec;
+            } else {
+              state.events.push(rec);
+            }
+            ui.selectedDate = rec.date;
+            ui.calMonth = rec.date.slice(0, 7);
+            saveState();
+            closeModal();
+            renderCalendarView();
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+            toast(existing ? '일정을 수정했습니다.' : '일정을 추가했습니다.', 'emerald');
+          });
+        });
+      }
+
+      // ---------- Views 3 & 4: Return Visits & Bible Studies ----------
+      function getListRef(kind) {
+        return kind === 'rv' ? state.returnVisits : state.bibleStudies;
+      }
+
+      function renderContactsView(kind) {
+        const el = document.getElementById(`view-${kind}`);
+        const list = getListRef(kind);
+        const isRV = kind === 'rv';
+        const title = isRV ? '재방문' : '성서 연구';
+        const accent = isRV ? 'blue' : 'emerald';
+
+        // If a contact is selected, show detail panel (or side-by-side on desktop)
+        const selectedItem = ui.selectedContact && ui.selectedContact.kind === kind
+          ? list.find((c) => c.id === ui.selectedContact.id)
+          : null;
+
+        const searchVal = (isRV ? ui.rvSearch : ui.bsSearch).trim().toLowerCase();
+        const filterVal = isRV ? ui.rvFilter : ui.bsFilter;
+
+        const filtered = list.filter((c) => {
+          if (filterVal === 'active' && c.status !== 'active') return false;
+          if (filterVal === 'inactive' && c.status !== 'inactive') return false;
+          if (filterVal === 'due' && !(c.status === 'active' && c.nextVisitDate && c.nextVisitDate <= todayISO())) return false;
+          if (!searchVal) return true;
+          const hay = [
+            c.name, c.person, c.address, c.course, c.lesson, c.prepNote,
+            ...(c.tags || []),
+            ...(c.visits || []).map((v) => v.memo)
+          ].join(' ').toLowerCase();
+          return hay.includes(searchVal);
+        });
+
+        const listPaneHtml = `
+          <div class="${selectedItem ? 'hidden lg:flex' : 'flex'} lg:col-span-5 flex-col gap-3">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base font-bold text-slate-900 flex items-center gap-1.5">
+                    <i data-lucide="${isRV ? 'map-pin' : 'book-open'}" class="w-4 h-4 text-${accent}-600"></i>
+                    ${title} 목록
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold">${list.length}개 · 무제한</span>
+                  </h2>
+                  <p class="text-[11px] text-slate-500 mt-0.5">항목을 눌러 지속 메모·준비 내용·이미지를 추가하세요.</p>
+                </div>
+                <button id="btn-add-contact" class="px-3 py-2 rounded-xl bg-${accent}-600 hover:bg-${accent}-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1 shrink-0 shadow-sm">
+                  <i data-lucide="plus" class="w-4 h-4"></i> 추가
+                </button>
+              </div>
+
+              <div class="relative">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input id="contact-search" type="text" value="${escapeHtml(isRV ? ui.rvSearch : ui.bsSearch)}" placeholder="${isRV ? '예: 언덕 커피, 주소, 태그, 메모 검색' : '이름, 교재, 과, 메모 검색'}" class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-${accent}-500" />
+              </div>
+
+              <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+                ${[
+                  ['all', '전체'],
+                  ['active', '진행 중'],
+                  ['due', '방문 예정·지연'],
+                  ['inactive', '보관']
+                ].map(([val, label]) => `
+                  <button data-cfilter="${val}" class="px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition ${filterVal === val ? `bg-${accent}-600 text-white` : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">${label}</button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="space-y-2.5">
+              ${filtered.length === 0 ? `
+                <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
+                  <p class="text-sm text-slate-500">조건에 맞는 ${title} 항목이 없습니다.</p>
+                  <button id="btn-empty-add" class="mt-3 px-4 py-2 rounded-xl bg-${accent}-600 text-white text-xs font-semibold">+ 새 ${title} 추가하기</button>
+                </div>
+              ` : filtered.map((c) => {
+                const last = getContactLastVisitDate(c);
+                const badge = getHeatBadge(last);
+                const isSel = selectedItem && selectedItem.id === c.id;
+                const totalImgs = (c.images?.length || 0) + (c.visits || []).reduce((a, v) => a + (v.images?.length || 0), 0);
+                return `
+                  <button data-select-contact="${escapeHtml(c.id)}" class="w-full text-left p-4 rounded-2xl border transition shadow-sm ${isSel ? `bg-${accent}-50/60 border-${accent}-400 ring-1 ring-${accent}-300` : 'bg-white border-slate-200 hover:border-slate-300'}">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <span class="font-bold text-sm text-slate-900">${escapeHtml(c.name)}</span>
+                          ${c.status === 'inactive' ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-semibold">보관</span>' : ''}
+                          ${!isRV && c.lesson ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">${escapeHtml(c.lesson)}</span>` : ''}
+                        </div>
+                        ${c.person || c.address ? `<p class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml([c.person, c.address].filter(Boolean).join(' · '))}</p>` : ''}
+                      </div>
+                      <span class="text-[11px] px-2 py-0.5 rounded-full shrink-0 ${badge.cls}">${badge.label}</span>
+                    </div>
+
+                    ${(c.tags && c.tags.length > 0) ? `
+                      <div class="flex flex-wrap gap-1 mt-2">
+                        ${c.tags.map((tag) => `<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">#${escapeHtml(tag)}</span>`).join('')}
+                      </div>
+                    ` : ''}
+
+                    <div class="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                      <div class="flex items-center gap-2.5">
+                        <span class="flex items-center gap-1"><i data-lucide="history" class="w-3 h-3"></i>기록 ${c.visits?.length || 0}회</span>
+                        ${totalImgs > 0 ? `<span class="flex items-center gap-1"><i data-lucide="image" class="w-3 h-3"></i>${totalImgs}장</span>` : ''}
+                      </div>
+                      ${c.nextVisitDate ? `<span class="${c.nextVisitDate < todayISO() ? 'text-rose-600 font-semibold' : ''}">다음: ${escapeHtml(c.nextVisitDate)}</span>` : ''}
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+
+        let detailPaneHtml = '';
+        if (selectedItem) {
+          detailPaneHtml = renderContactDetailPane(kind, selectedItem, accent);
+        } else {
+          detailPaneHtml = `
+            <div class="hidden lg:flex lg:col-span-7 items-center justify-center bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+              <div class="max-w-xs space-y-2">
+                <div class="w-12 h-12 mx-auto rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center">
+                  <i data-lucide="${isRV ? 'map-pin' : 'book-open'}" class="w-6 h-6"></i>
+                </div>
+                <p class="text-sm font-bold text-slate-700">${title} 항목을 선택해 주세요</p>
+                <p class="text-xs text-slate-500">왼쪽에서 항목(예: 언덕 커피)을 누르면 계속 메모를 추가하고, 다음 방문 준비와 이미지까지 한곳에서 관리할 수 있습니다.</p>
+              </div>
+            </div>
+          `;
+        }
+
+        el.innerHTML = `<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">${listPaneHtml}${detailPaneHtml}</div>`;
+
+        // Bind List Listeners
+        el.querySelector('#btn-add-contact').addEventListener('click', () => openContactFormModal(kind));
+        const emptyAdd = el.querySelector('#btn-empty-add');
+        if (emptyAdd) emptyAdd.addEventListener('click', () => openContactFormModal(kind));
+        const searchInput = el.querySelector('#contact-search');
+        searchInput.addEventListener('input', (e) => {
+          if (isRV) ui.rvSearch = e.target.value;
+          else ui.bsSearch = e.target.value;
+          const pos = e.target.selectionStart;
+          renderContactsView(kind);
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          const next = el.querySelector('#contact-search');
+          if (next) {
+            next.focus();
+            next.setSelectionRange(pos, pos);
+          }
+        });
+        el.querySelectorAll('[data-cfilter]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (isRV) ui.rvFilter = btn.dataset.cfilter;
+            else ui.bsFilter = btn.dataset.cfilter;
+            renderContactsView(kind);
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          });
+        });
+        el.querySelectorAll('[data-select-contact]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ui.selectedContact = { kind, id: btn.dataset.selectContact };
+            ui.contactTab = 'visits';
+            renderContactsView(kind);
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          });
+        });
+
+        // Bind Detail Listeners if open
+        if (selectedItem) bindContactDetailListeners(el, kind, selectedItem);
+      }
+
+      function renderContactDetailPane(kind, item, accent) {
+        const isRV = kind === 'rv';
+        const sortedVisits = [...(item.visits || [])].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        const allImages = [
+          ...(item.images || []).map((img) => ({ ...img, source: '대표 사진', visitId: null })),
+          ...(sortedVisits.flatMap((v) => (v.images || []).map((img) => ({ ...img, source: `${v.date} 기록`, visitId: v.id }))))
+        ];
+
+        let tabContent = '';
+        if (ui.contactTab === 'visits') {
+          tabContent = `
+            <div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <p class="text-xs font-semibold text-slate-600">누적 ${isRV ? '방문' : '연구'} 메모 (${sortedVisits.length}회)</p>
+                <button id="btn-add-visit" class="px-3.5 py-2 rounded-xl bg-${accent}-600 hover:bg-${accent}-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+                  <i data-lucide="plus" class="w-4 h-4"></i> 새 메모 추가
+                </button>
+              </div>
+              ${sortedVisits.length === 0 ? `<p class="text-sm text-slate-400 py-8 text-center">아직 누적 기록이 없습니다. 위 버튼을 눌러 첫 메모를 남겨보세요.</p>` : `
+                <div class="space-y-3">
+                  ${sortedVisits.map((v, idx) => `
+                    <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <span class="text-xs font-bold text-slate-900 tabular-nums">${escapeHtml(v.date)}</span>
+                          <span class="text-[11px] px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 font-semibold">${escapeHtml(v.type)}</span>
+                          <span class="text-[10px] text-slate-400">#${sortedVisits.length - idx}</span>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                          <button data-edit-visit="${escapeHtml(v.id)}" class="p-1 rounded hover:bg-white text-slate-500" title="메모 수정"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                          <button data-del-visit="${escapeHtml(v.id)}" class="p-1 rounded hover:bg-white text-rose-500" title="메모 삭제"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                        </div>
+                      </div>
+                      <p class="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">${escapeHtml(v.memo)}</p>
+                      ${v.publications ? `<p class="text-xs text-${accent}-700 font-medium flex items-center gap-1"><i data-lucide="book-marked" class="w-3.5 h-3.5"></i>${escapeHtml(v.publications)}</p>` : ''}
+                      ${(v.images && v.images.length > 0) ? `
+                        <div class="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1">
+                          ${v.images.map((img) => `
+                            <button data-lightbox-src="${escapeHtml(img.dataUrl)}" data-lightbox-cap="${escapeHtml(`${item.name} · ${v.date} · ${img.name || '첨부 이미지'}`)}" class="aspect-square rounded-lg overflow-hidden border border-slate-200 hover:opacity-90 transition">
+                              <img src="${img.dataUrl}" alt="${escapeHtml(img.name || '방문 이미지')}" class="w-full h-full object-cover" />
+                            </button>
+                          `).join('')}
+                        </div>
+                      ` : ''}
+                    </div>
+                  `).join('')}
+                </div>
+              `}
+            </div>
+          `;
+        } else if (ui.contactTab === 'prep') {
+          const checklist = item.prepLinks || [];
+          tabContent = `
+            <div class="space-y-4">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1.5">다음 ${isRV ? '방문' : '연구'} 준비 메모</label>
+                <textarea id="prep-note-input" rows="5" placeholder="다음에 나눌 성구, 질문, 대화 주제, 유의할 점 등을 미리 기록해 두세요." class="w-full p-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-${accent}-500 leading-relaxed">${escapeHtml(item.prepNote || '')}</textarea>
+                <div class="flex justify-end mt-2">
+                  <button id="btn-save-prep" class="px-4 py-2 rounded-xl bg-${accent}-600 hover:bg-${accent}-700 text-white text-xs font-bold">준비 메모 저장</button>
+                </div>
+              </div>
+
+              <div class="pt-3 border-t border-slate-100 space-y-2.5">
+                <p class="text-xs font-bold text-slate-700">준비 체크리스트 (자료 · 성구 · 동영상)</p>
+                <form id="prep-check-form" class="flex gap-2">
+                  <input id="prep-check-input" type="text" placeholder="예: 잠언 17:22 읽기, JW 동영상 링크 준비" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-${accent}-500" />
+                  <button type="submit" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shrink-0">추가</button>
+                </form>
+                <div class="space-y-1.5">
+                  ${checklist.length === 0 ? `<p class="text-xs text-slate-400 py-2">등록된 체크리스트가 없습니다.</p>` :
+                    checklist.map((pl) => `
+                      <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50">
+                        <label class="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1">
+                          <input type="checkbox" data-toggle-prep="${escapeHtml(pl.id)}" ${pl.done ? 'checked' : ''} class="w-4 h-4 rounded accent-${accent}-600" />
+                          <span class="text-sm ${pl.done ? 'line-through text-slate-400' : 'text-slate-800'} break-words">${escapeHtml(pl.label)}</span>
+                        </label>
+                        <button data-del-prep="${escapeHtml(pl.id)}" class="p-1 text-slate-400 hover:text-rose-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+                      </div>
+                    `).join('')}
+                </div>
+              </div>
+            </div>
+          `;
+        } else {
+          tabContent = `
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-xs text-slate-600">장소 사진, 메모, 자료 캡처 등 이미지를 자유롭게 추가할 수 있습니다. (총 ${allImages.length}장)</p>
+                <label class="cursor-pointer px-3.5 py-2 rounded-xl bg-${accent}-600 hover:bg-${accent}-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+                  <i data-lucide="image-plus" class="w-4 h-4"></i> 이미지 추가
+                  <input id="contact-img-upload" type="file" accept="image/*" multiple class="hidden" />
+                </label>
+              </div>
+              ${allImages.length === 0 ? `
+                <div class="border border-dashed border-slate-300 rounded-xl p-8 text-center text-sm text-slate-400">
+                  아직 등록된 이미지가 없습니다. 위 '이미지 추가' 버튼으로 사진을 첨부해 보세요.
+                </div>
+              ` : `
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  ${allImages.map((img) => `
+                    <div class="rounded-xl border border-slate-200 overflow-hidden bg-slate-50 group relative">
+                      <button data-lightbox-src="${escapeHtml(img.dataUrl)}" data-lightbox-cap="${escapeHtml(`${item.name} · ${img.source} · ${img.name || '이미지'}`)}" class="block w-full aspect-[4/3] overflow-hidden">
+                        <img src="${img.dataUrl}" alt="${escapeHtml(img.name || '첨부 이미지')}" class="w-full h-full object-cover" />
+                      </button>
+                      <div class="p-2 flex items-center justify-between gap-1 text-[11px] text-slate-600">
+                        <span class="truncate">${escapeHtml(img.source)}</span>
+                        <button data-del-img="${escapeHtml(img.id)}" data-del-img-visit="${escapeHtml(img.visitId || '')}" class="text-rose-500 hover:text-rose-700 shrink-0" title="삭제">
+                          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              `}
+            </div>
+          `;
+        }
+
+        return `
+          <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden fade-in">
+            <!-- Header -->
+            <div class="p-4 sm:p-5 border-b border-slate-100 space-y-3">
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-start gap-2 min-w-0">
+                  <button id="btn-back-list" class="lg:hidden p-1.5 -ml-1 rounded-lg hover:bg-slate-100 text-slate-600 shrink-0" title="목록으로">
+                    <i data-lucide="arrow-left" class="w-5 h-5"></i>
+                  </button>
+                  <div class="min-w-0">
+                    <h2 class="text-lg font-bold text-slate-900 break-words">${escapeHtml(item.name)}</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">${escapeHtml([item.person, item.address, item.phone].filter(Boolean).join(' · ') || '세부 정보 미입력')}</p>
+                    ${!isRV && (item.course || item.lesson) ? `<p class="text-xs font-semibold text-emerald-700 mt-1">${escapeHtml([item.course, item.lesson].filter(Boolean).join(' — '))}</p>` : ''}
+                  </div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button id="btn-edit-contact" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700">수정</button>
+                  <button id="btn-del-contact" class="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-500" title="삭제"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-medium">다음 예정일: <strong>${escapeHtml(item.nextVisitDate || '미정')}</strong></span>
+                <button id="btn-quick-next-date" class="px-2.5 py-1 rounded-lg bg-${accent}-50 text-${accent}-700 hover:bg-${accent}-100 font-semibold">+7일 미루기</button>
+                ${(item.tags || []).map((tag) => `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">#${escapeHtml(tag)}</span>`).join('')}
+              </div>
+
+              ${(item.address || item.naverMapUrl || item.name) ? `
+                <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                  <a href="${escapeHtml(getNaverMapWebUrl(getNaverMapQuery(item), item.naverMapUrl))}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm" title="네이버 지도 웹/앱으로 위치 보기">
+                    <i data-lucide="map" class="w-3.5 h-3.5"></i> 네이버 지도 보기
+                  </a>
+                  <a href="${escapeHtml(getNaverMapAppRouteUrl(getNaverMapQuery(item)))}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold transition" title="모바일 네이버 지도 앱에서 대중교통·길찾기 실행">
+                    <i data-lucide="navigation" class="w-3.5 h-3.5"></i> 네이버 앱 길찾기
+                  </a>
+                  ${item.address ? `
+                    <button type="button" id="btn-copy-address" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">
+                      <i data-lucide="copy" class="w-3.5 h-3.5"></i> 주소 복사
+                    </button>
+                  ` : ''}
+                </div>
+              ` : ''}
+            </div>
+
+            <!-- Tabs -->
+            <div class="grid grid-cols-3 border-b border-slate-200 bg-slate-50/70">
+              ${[
+                ['visits', 'history', `${isRV ? '방문' : '연구'} 메모 (${sortedVisits.length})`],
+                ['prep', 'notebook-pen', '다음 준비'],
+                ['images', 'images', `이미지 (${allImages.length})`]
+              ].map(([id, icon, label]) => `
+                <button data-ctab="${id}" class="py-3 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 border-b-2 transition ${ui.contactTab === id ? `border-${accent}-600 text-${accent}-700 bg-white` : 'border-transparent text-slate-500 hover:text-slate-700'}">
+                  <i data-lucide="${icon}" class="w-4 h-4"></i><span>${label}</span>
+                </button>
+              `).join('')}
+            </div>
+
+            <!-- Tab Content -->
+            <div class="p-4 sm:p-5">${tabContent}</div>
+          </div>
+        `;
+      }
+
+      function bindContactDetailListeners(el, kind, item) {
+        const backBtn = el.querySelector('#btn-back-list');
+        if (backBtn) backBtn.addEventListener('click', () => {
+          ui.selectedContact = null;
+          renderContactsView(kind);
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+        });
+        el.querySelector('#btn-edit-contact').addEventListener('click', () => openContactFormModal(kind, item));
+        el.querySelector('#btn-del-contact').addEventListener('click', () => {
+          openConfirmModal('항목 삭제', `'${item.name}' 항목과 모든 누적 메모·이미지를 삭제할까요?`, '삭제', () => {
+            if (kind === 'rv') state.returnVisits = state.returnVisits.filter((c) => c.id !== item.id);
+            else state.bibleStudies = state.bibleStudies.filter((c) => c.id !== item.id);
+            ui.selectedContact = null;
+            saveState();
+            renderContactsView(kind);
+            updateNavCounts();
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+            toast('삭제되었습니다.');
+          }, true);
+        });
+        const copyAddrBtn = el.querySelector('#btn-copy-address');
+        if (copyAddrBtn) copyAddrBtn.addEventListener('click', () => {
+          copyText(item.address).then(() => toast('주소를 클립보드에 복사했습니다.', 'emerald'));
+        });
+
+        el.querySelector('#btn-quick-next-date').addEventListener('click', () => {
+          const base = item.nextVisitDate || todayISO();
+          item.nextVisitDate = shiftDaysISO(base < todayISO() ? todayISO() : base, 7);
+          saveState();
+          renderContactsView(kind);
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          toast(`다음 예정일을 ${item.nextVisitDate}로 변경했습니다.`);
+        });
+
+        el.querySelectorAll('[data-ctab]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ui.contactTab = btn.dataset.ctab;
+            renderContactsView(kind);
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          });
+        });
+
+        // Visits tab
+        const addVisitBtn = el.querySelector('#btn-add-visit');
+        if (addVisitBtn) addVisitBtn.addEventListener('click', () => openVisitFormModal(kind, item));
+        el.querySelectorAll('[data-edit-visit]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const existing = item.visits.find((v) => v.id === btn.dataset.editVisit);
+            if (existing) openVisitFormModal(kind, item, existing);
+          });
+        });
+        el.querySelectorAll('[data-del-visit]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const vid = btn.dataset.delVisit;
+            openConfirmModal('메모 삭제', '이 방문·연구 기록 메모를 삭제할까요?', '삭제', () => {
+              item.visits = item.visits.filter((v) => v.id !== vid);
+              saveState();
+              renderContactsView(kind);
+              if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+              toast('메모를 삭제했습니다.');
+            }, true);
+          });
+        });
+
+        // Prep tab
+        const savePrepBtn = el.querySelector('#btn-save-prep');
+        if (savePrepBtn) savePrepBtn.addEventListener('click', () => {
+          item.prepNote = el.querySelector('#prep-note-input').value.trim();
+          saveState();
+          toast('다음 준비 메모를 저장했습니다.', 'emerald');
+        });
+        const prepForm = el.querySelector('#prep-check-form');
+        if (prepForm) prepForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const input = el.querySelector('#prep-check-input');
+          const label = input.value.trim();
+          if (!label) return;
+          if (!item.prepLinks) item.prepLinks = [];
+          item.prepLinks.push({ id: uid('pl'), label, done: false });
+          saveState();
+          renderContactsView(kind);
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+        });
+        el.querySelectorAll('[data-toggle-prep]').forEach((cb) => {
+          cb.addEventListener('change', () => {
+            const pl = (item.prepLinks || []).find((p) => p.id === cb.dataset.togglePrep);
+            if (pl) pl.done = cb.checked;
+            saveState();
+            renderContactsView(kind);
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          });
+        });
+        el.querySelectorAll('[data-del-prep]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            item.prepLinks = (item.prepLinks || []).filter((p) => p.id !== btn.dataset.delPrep);
+            saveState();
+            renderContactsView(kind);
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          });
+        });
+
+        // Images tab
+        const uploadInput = el.querySelector('#contact-img-upload');
+        if (uploadInput) uploadInput.addEventListener('change', async (e) => {
+          const files = Array.from(e.target.files || []);
+          if (!files.length) return;
+          if (!item.images) item.images = [];
+          for (const file of files) {
+            try {
+              const dataUrl = await compressImageFile(file);
+              item.images.push({ id: uid('img'), name: file.name, dataUrl, createdAt: todayISO() });
+            } catch (err) {
+              toast(`이미지 추가 실패: ${file.name}`, 'rose');
+            }
+          }
+          saveState();
+          renderContactsView(kind);
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          toast(`${files.length}장의 이미지를 추가했습니다.`, 'emerald');
+        });
+        el.querySelectorAll('[data-del-img]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const imgId = btn.dataset.delImg;
+            const visitId = btn.dataset.delImgVisit;
+            openConfirmModal('이미지 삭제', '이 첨부 이미지를 삭제할까요?', '삭제', () => {
+              if (visitId) {
+                const v = (item.visits || []).find((x) => x.id === visitId);
+                if (v) v.images = (v.images || []).filter((i) => i.id !== imgId);
+              } else {
+                item.images = (item.images || []).filter((i) => i.id !== imgId);
+              }
+              saveState();
+              renderContactsView(kind);
+              if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+              toast('이미지를 삭제했습니다.');
+            }, true);
+          });
+        });
+
+        // Lightbox buttons
+        el.querySelectorAll('[data-lightbox-src]').forEach((btn) => {
+          btn.addEventListener('click', () => openLightbox(btn.dataset.lightboxSrc, btn.dataset.lightboxCap || ''));
+        });
+      }
+
+      function openContactFormModal(kind, existing = null) {
+        const isRV = kind === 'rv';
+        const title = `${isRV ? '재방문' : '성서 연구'} ${existing ? '수정' : '추가'}`;
+        openModal(`
+          <div class="p-5 space-y-4 overflow-y-auto">
+            <div class="flex items-center justify-between">
+              <h3 class="text-lg font-bold text-slate-900">${title}</h3>
+              <button type="button" id="cf-close" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form id="cf-form" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">${isRV ? '장소 / 이름 *' : '연구생 / 이름 *'}</label>
+                <input name="name" required value="${escapeHtml(existing ? existing.name : '')}" placeholder="${isRV ? '예: 언덕 커피' : '예: 김민수'}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">${isRV ? '만난 분 / 특징' : '호칭 / 특징'}</label>
+                  <input name="person" value="${escapeHtml(existing ? existing.person : '')}" placeholder="예: 사장님 (40대 남)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">연락처</label>
+                  <input name="phone" value="${escapeHtml(existing ? existing.phone : '')}" placeholder="선택 입력" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                </div>
+              </div>
+              <div class="space-y-2 p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/80">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <label class="block text-xs font-bold text-emerald-900">주소 / 만남 장소 (네이버 지도 연동)</label>
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <button type="button" id="cf-copy-query" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition" title="장소명·주소를 복사해서 네이버 지도 앱에 바로 붙여넣기">
+                      <i data-lucide="copy" class="w-3 h-3"></i> 검색어 복사
+                    </button>
+                    <a id="cf-naver-search" href="https://map.naver.com/" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold transition" title="네이버 지도 웹 새 탭 열기">
+                      <i data-lucide="external-link" class="w-3 h-3"></i> 지도 열기
+                    </a>
+                    <a id="cf-naver-app" href="nmap://map?appname=field_service_planner" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold transition" title="Safari/Chrome에서 네이버 지도 앱 직접 실행">
+                      <i data-lucide="smartphone" class="w-3 h-3"></i> 앱 열기
+                    </a>
+                  </div>
+                </div>
+                <input id="cf-address-input" name="address" value="${escapeHtml(existing ? (existing.address || '') : '')}" placeholder="예: 서울 용산구 한강대로 123 / 언덕 커피" class="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                <div>
+                  <label class="block text-[11px] font-medium text-emerald-800 mb-1">네이버 지도 공유 링크 (문구 포함 붙여넣기 시 링크만 자동 추출)</label>
+                  <input id="cf-naver-url" name="naverMapUrl" type="text" value="${escapeHtml(existing ? (existing.naverMapUrl || '') : '')}" placeholder="https://naver.me/... 또는 공유 내용 그대로 붙여넣기" class="w-full px-3 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <p class="text-[11px] text-emerald-700 leading-snug">오류 없이 쓰려면 <strong>검색어 복사</strong> 후 네이버 지도 앱에서 붙여넣거나, <strong>Safari/Chrome</strong>에서 <strong>앱 열기</strong>를 누르세요. 입력 내용은 자동 임시저장됩니다.</p>
+              </div>
+              ${!isRV ? `
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">연구 교재</label>
+                    <input name="course" value="${escapeHtml(existing ? (existing.course || '') : '행복한 삶을 영원히 누리세요!')}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">현재 진도(과)</label>
+                    <input name="lesson" value="${escapeHtml(existing ? (existing.lesson || '') : '')}" placeholder="예: 제1과" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                  </div>
+                </div>
+              ` : ''}
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">다음 예정일</label>
+                  <input type="date" name="nextVisitDate" value="${escapeHtml(existing ? (existing.nextVisitDate || '') : shiftDaysISO(todayISO(), 7))}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">상태</label>
+                  <select name="status" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                    <option value="active" ${!existing || existing.status === 'active' ? 'selected' : ''}>진행 중</option>
+                    <option value="inactive" ${existing && existing.status === 'inactive' ? 'selected' : ''}>보관(일시 중단)</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">태그 (쉼표로 구분)</label>
+                <input name="tags" value="${escapeHtml(existing ? (existing.tags || []).join(', ') : '')}" placeholder="예: 카페, 오전방문, 아파트" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+              </div>
+              ${!existing ? `
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">첫 메모 (선택)</label>
+                  <textarea name="initialMemo" rows="2" placeholder="처음 나눈 대화나 기억할 내용을 적어두세요." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"></textarea>
+                </div>
+              ` : ''}
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" id="cf-cancel" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700">취소</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">저장</button>
+              </div>
+            </form>
+          </div>
+        `, (panel) => {
+          const draftKey = `fsp_contact_draft_${kind}`;
+          const formEl = panel.querySelector('#cf-form');
+          const saveDraft = () => {
+            if (existing) return;
+            try {
+              const fd = new FormData(formEl);
+              const draft = {};
+              for (const [k, v] of fd.entries()) draft[k] = v;
+              localStorage.setItem(draftKey, JSON.stringify(draft));
+            } catch (e) {}
+          };
+          const clearDraft = () => {
+            try { localStorage.removeItem(draftKey); } catch (e) {}
+          };
+
+          // Restore unsaved draft when adding new contact (if mobile viewer reloaded)
+          if (!existing) {
+            try {
+              const rawDraft = localStorage.getItem(draftKey);
+              if (rawDraft) {
+                const draft = JSON.parse(rawDraft);
+                Object.keys(draft).forEach((k) => {
+                  const input = formEl.elements.namedItem(k);
+                  if (input && draft[k]) input.value = draft[k];
+                });
+              }
+            } catch (e) {}
+          }
+
+          const urlInput = panel.querySelector('#cf-naver-url');
+          if (urlInput) {
+            const cleanShareUrl = () => {
+              const m = urlInput.value.match(/https?:\/\/[^\s]+/i);
+              if (m && m[0] !== urlInput.value.trim()) {
+                urlInput.value = m[0];
+                toast('공유 문구에서 링크 주소만 자동 추출했습니다.', 'emerald');
+              }
+            };
+            urlInput.addEventListener('blur', cleanShareUrl);
+            urlInput.addEventListener('paste', () => setTimeout(cleanShareUrl, 30));
+          }
+
+          formEl.addEventListener('input', saveDraft);
+          panel.querySelector('#cf-close').addEventListener('click', closeModal);
+          panel.querySelector('#cf-cancel').addEventListener('click', () => { clearDraft(); closeModal(); });
+
+          const naverAppLink = panel.querySelector('#cf-naver-app');
+          const naverWebLink = panel.querySelector('#cf-naver-search');
+          const syncNaverLinks = () => {
+            const addr = (panel.querySelector('#cf-address-input')?.value || '').trim();
+            const nm = (panel.querySelector('input[name="name"]')?.value || '').trim();
+            const q = addr || nm;
+            if (naverWebLink) naverWebLink.href = getNaverMapSafeSearchUrl(q);
+            if (naverAppLink) naverAppLink.href = getNaverMapAppSearchUrl(q);
+          };
+          syncNaverLinks();
+          formEl.addEventListener('input', syncNaverLinks);
+
+          if (naverAppLink) naverAppLink.addEventListener('click', () => {
+            saveDraft();
+            syncNaverLinks();
+          });
+          if (naverWebLink) naverWebLink.addEventListener('click', () => {
+            saveDraft();
+            syncNaverLinks();
+          });
+
+          const copyQueryBtn = panel.querySelector('#cf-copy-query');
+          if (copyQueryBtn) copyQueryBtn.addEventListener('click', () => {
+            saveDraft();
+            const addr = (panel.querySelector('#cf-address-input')?.value || '').trim();
+            const nm = (panel.querySelector('input[name="name"]')?.value || '').trim();
+            const q = addr || nm;
+            if (!q) {
+              toast('먼저 장소 이름이나 주소를 입력해 주세요.', 'amber');
+              return;
+            }
+            copyText(q).then(() => toast(`'${q}' 복사 완료! 네이버 지도 앱에 붙여넣어 검색하세요.`, 'emerald'));
+          });
+          panel.querySelector('#cf-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const name = (fd.get('name') || '').trim();
+            if (!name) return;
+            const rawMapUrl = (fd.get('naverMapUrl') || '').trim();
+            const mapUrlMatch = rawMapUrl.match(/https?:\/\/[^\s]+/i);
+            const cleanMapUrl = mapUrlMatch ? mapUrlMatch[0] : rawMapUrl;
+            const tags = (fd.get('tags') || '').split(',').map((t) => t.trim()).filter(Boolean);
+            const initialMemo = (fd.get('initialMemo') || '').trim();
+
+            if (existing) {
+              existing.name = name;
+              existing.person = (fd.get('person') || '').trim();
+              existing.phone = (fd.get('phone') || '').trim();
+              existing.address = (fd.get('address') || '').trim();
+              existing.naverMapUrl = cleanMapUrl;
+              existing.nextVisitDate = fd.get('nextVisitDate') || '';
+              existing.status = fd.get('status') || 'active';
+              existing.tags = tags;
+              if (!isRV) {
+                existing.course = (fd.get('course') || '').trim();
+                existing.lesson = (fd.get('lesson') || '').trim();
+              }
+              saveState();
+              closeModal();
+              renderCurrentView();
+              toast('수정되었습니다.', 'emerald');
+            } else {
+              const newItem = {
+                id: uid(kind),
+                name,
+                person: (fd.get('person') || '').trim(),
+                phone: (fd.get('phone') || '').trim(),
+                address: (fd.get('address') || '').trim(),
+                naverMapUrl: cleanMapUrl,
+                tags,
+                status: fd.get('status') || 'active',
+                nextVisitDate: fd.get('nextVisitDate') || '',
+                prepNote: '',
+                prepLinks: [],
+                images: [],
+                visits: initialMemo ? [{
+                  id: uid('v'),
+                  date: todayISO(),
+                  type: isRV ? '첫 방문' : '성서 연구',
+                  memo: initialMemo,
+                  publications: '',
+                  images: []
+                }] : []
+              };
+              if (!isRV) {
+                newItem.course = (fd.get('course') || '').trim();
+                newItem.lesson = (fd.get('lesson') || '').trim();
+              }
+              getListRef(kind).unshift(newItem);
+              ui.selectedContact = { kind, id: newItem.id };
+              ui.contactTab = 'visits';
+              clearDraft();
+              saveState();
+              closeModal();
+              switchView(kind, true);
+              toast(`'${name}' 항목을 추가했습니다.`, 'emerald');
+            }
+          });
+        });
+      }
+
+      function openVisitFormModal(kind, item, existing = null) {
+        const isRV = kind === 'rv';
+        let tempImages = existing ? [...(existing.images || [])] : [];
+
+        openModal(`
+          <div class="p-5 space-y-4 overflow-y-auto">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-lg font-bold text-slate-900">${existing ? '메모 수정' : '새 메모 추가'}</h3>
+                <p class="text-xs text-slate-500">${escapeHtml(item.name)}</p>
+              </div>
+              <button type="button" id="vf-close" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form id="vf-form" class="space-y-3">
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">날짜</label>
+                  <input type="date" name="date" required value="${escapeHtml(existing ? existing.date : todayISO())}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">방문 유형</label>
+                  <select name="type" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                    ${VISIT_TYPES.map((vt) => `<option value="${vt}" ${(existing ? existing.type : (isRV ? '재방문' : '성서 연구')) === vt ? 'selected' : ''}>${vt}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">대화 내용 / 메모 *</label>
+                <textarea name="memo" rows="4" required placeholder="나눈 대화, 반응, 다음에 이어갈 내용 등을 자유롭게 기록하세요." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm leading-relaxed">${escapeHtml(existing ? existing.memo : '')}</textarea>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">전한 출판물 · 동영상 · 진도</label>
+                <input name="publications" value="${escapeHtml(existing ? (existing.publications || '') : '')}" placeholder="${isRV ? '예: 좋은 소식 전단지, 동영상 시청' : '예: 제4과 완료'}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+              </div>
+              ${!existing ? `
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">다음 방문 예정일 갱신 (선택)</label>
+                  <input type="date" name="nextVisitDate" value="${escapeHtml(shiftDaysISO(todayISO(), 7))}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                </div>
+              ` : ''}
+              <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-semibold text-slate-600">이미지 첨부</label>
+                  <label class="cursor-pointer text-xs font-semibold text-blue-600 hover:underline flex items-center gap-1">
+                    <i data-lucide="image-plus" class="w-3.5 h-3.5"></i> 사진 선택
+                    <input id="vf-img-input" type="file" accept="image/*" multiple class="hidden" />
+                  </label>
+                </div>
+                <div id="vf-img-preview" class="flex flex-wrap gap-2"></div>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" id="vf-cancel" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700">취소</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">저장</button>
+              </div>
+            </form>
+          </div>
+        `, (panel) => {
+          const preview = panel.querySelector('#vf-img-preview');
+          const renderPreviews = () => {
+            preview.innerHTML = tempImages.map((img, i) => `
+              <div class="relative w-16 h-16 rounded-lg overflow-hidden border border-slate-200">
+                <img src="${img.dataUrl}" alt="" class="w-full h-full object-cover" />
+                <button type="button" data-rm-temp="${i}" class="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-slate-900/70 text-white flex items-center justify-center text-xs">×</button>
+              </div>
+            `).join('');
+            preview.querySelectorAll('[data-rm-temp]').forEach((b) => {
+              b.addEventListener('click', () => {
+                tempImages.splice(parseInt(b.dataset.rmTemp, 10), 1);
+                renderPreviews();
+              });
+            });
+          };
+          renderPreviews();
+
+          panel.querySelector('#vf-img-input').addEventListener('change', async (e) => {
+            const files = Array.from(e.target.files || []);
+            for (const f of files) {
+              try {
+                const dataUrl = await compressImageFile(f);
+                tempImages.push({ id: uid('img'), name: f.name, dataUrl, createdAt: todayISO() });
+              } catch (err) {
+                toast('이미지를 불러오지 못했습니다.', 'rose');
+              }
+            }
+            renderPreviews();
+          });
+
+          panel.querySelector('#vf-close').addEventListener('click', closeModal);
+          panel.querySelector('#vf-cancel').addEventListener('click', closeModal);
+          panel.querySelector('#vf-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const memo = (fd.get('memo') || '').trim();
+            if (!memo) return;
+            if (existing) {
+              existing.date = fd.get('date') || todayISO();
+              existing.type = fd.get('type') || '재방문';
+              existing.memo = memo;
+              existing.publications = (fd.get('publications') || '').trim();
+              existing.images = tempImages;
+            } else {
+              if (!item.visits) item.visits = [];
+              item.visits.unshift({
+                id: uid('v'),
+                date: fd.get('date') || todayISO(),
+                type: fd.get('type') || (isRV ? '재방문' : '성서 연구'),
+                memo,
+                publications: (fd.get('publications') || '').trim(),
+                images: tempImages
+              });
+              const nextDate = fd.get('nextVisitDate');
+              if (nextDate) item.nextVisitDate = nextDate;
+            }
+            saveState();
+            closeModal();
+            renderContactsView(kind);
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+            toast(existing ? '메모를 수정했습니다.' : '새 메모를 추가했습니다.', 'emerald');
+          });
+        });
+      }
+
+      // ---------- View 5: Field Service Scripts ----------
+      function renderScriptsView() {
+        const el = document.getElementById('view-scripts');
+        const q = ui.scriptSearch.trim().toLowerCase();
+        const filtered = state.scripts.filter((s) => {
+          if (ui.scriptFavOnly && !s.favorite) return false;
+          if (ui.scriptCategory !== '전체' && s.category !== ui.scriptCategory) return false;
+          if (!q) return true;
+          return [s.title, s.category, s.situation, s.content].join(' ').toLowerCase().includes(q);
+        });
+
+        el.innerHTML = `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-1.5">
+                  <i data-lucide="message-square-quote" class="w-5 h-5 text-indigo-600"></i>
+                  상황별 야외 봉사 대본
+                </h2>
+                <p class="text-xs text-slate-500 mt-0.5">호별·전시대·전화·편지·재방문 등 상황별 대본을 기록하고 JW.ORG 동영상·WOL 기사를 연결하거나 즐겨찾기에 저장하세요.</p>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <a href="https://www.jw.org/ko/%EB%9D%BC%EC%9D%B4%EB%B8%8C%EB%9F%AC%EB%A6%AC/%EB%8F%99%EC%98%81%EC%83%81/" target="_blank" rel="noopener noreferrer" class="px-2.5 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold flex items-center gap-1">
+                  <i data-lucide="video" class="w-3.5 h-3.5"></i> JW 동영상
+                </a>
+                <a href="https://wol.jw.org/ko/wol/h/r8/lp-ko" target="_blank" rel="noopener noreferrer" class="px-2.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold flex items-center gap-1">
+                  <i data-lucide="library" class="w-3.5 h-3.5"></i> WOL 기사
+                </a>
+                <button id="btn-add-script" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm">
+                  <i data-lucide="plus" class="w-4 h-4"></i> 새 대본 추가
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2">
+              <div class="relative flex-1">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input id="script-search" type="text" value="${escapeHtml(ui.scriptSearch)}" placeholder="제목, 상황, 본문 내용 검색" class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <button id="btn-fav-only" class="px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${ui.scriptFavOnly ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}">
+                <i data-lucide="star" class="w-4 h-4"></i> 즐겨찾기만
+              </button>
+            </div>
+
+            <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              ${['전체', ...SCRIPT_CATEGORIES].map((cat) => `
+                <button data-scat="${escapeHtml(cat)}" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition ${ui.scriptCategory === cat ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">${escapeHtml(cat)}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${filtered.length === 0 ? `
+              <div class="md:col-span-2 bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-400">
+                조건에 맞는 대본이 없습니다. 새 대본을 추가해 보세요.
+              </div>
+            ` : filtered.map((s) => `
+              <article class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col justify-between gap-3">
+                <div class="space-y-2">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="space-y-1">
+                      <span class="inline-block text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">${escapeHtml(s.category)}</span>
+                      <h3 class="text-sm sm:text-base font-bold text-slate-900">${escapeHtml(s.title)}</h3>
+                    </div>
+                    <button data-fav-script="${escapeHtml(s.id)}" class="p-1.5 rounded-lg hover:bg-amber-50 ${s.favorite ? 'text-amber-500' : 'text-slate-300'}" title="즐겨찾기">
+                      <i data-lucide="star" class="w-4 h-4 ${s.favorite ? 'fill-amber-400' : ''}"></i>
+                    </button>
+                  </div>
+                  ${s.situation ? `<p class="text-xs text-slate-500">${escapeHtml(s.situation)}</p>` : ''}
+                  <div class="p-3 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">${escapeHtml(s.content)}</div>
+                  ${(s.videoUrl || s.articleUrl) ? `
+                    <div class="flex flex-wrap gap-1.5 pt-0.5">
+                      ${s.videoUrl ? `<a href="${escapeHtml(s.videoUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-semibold"><i data-lucide="download" class="w-3 h-3"></i>동영상 열기·다운</a>` : ''}
+                      ${s.articleUrl ? `<a href="${escapeHtml(s.articleUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold"><i data-lucide="external-link" class="w-3 h-3"></i>기사 열기</a>` : ''}
+                    </div>
+                  ` : ''}
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <button data-bm-script="${escapeHtml(s.id)}" class="px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-[11px] font-semibold text-amber-800 flex items-center gap-1">
+                    <i data-lucide="bookmark-plus" class="w-3.5 h-3.5"></i> 즐겨찾기 폴더 저장
+                  </button>
+                  <div class="flex items-center gap-1.5">
+                    <button data-copy-script="${escapeHtml(s.id)}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 flex items-center gap-1">
+                      <i data-lucide="copy" class="w-3.5 h-3.5"></i> 복사
+                    </button>
+                    <button data-edit-script="${escapeHtml(s.id)}" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600">수정</button>
+                    <button data-del-script="${escapeHtml(s.id)}" class="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-500" title="삭제"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                  </div>
+                </div>
+              </article>
+            `).join('')}
+          </div>
+        `;
+
+        el.querySelector('#btn-add-script').addEventListener('click', () => openScriptFormModal());
+        el.querySelector('#btn-fav-only').addEventListener('click', () => {
+          ui.scriptFavOnly = !ui.scriptFavOnly;
+          renderScriptsView();
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+        });
+        el.querySelector('#script-search').addEventListener('input', (e) => {
+          ui.scriptSearch = e.target.value;
+          const pos = e.target.selectionStart;
+          renderScriptsView();
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          const next = el.querySelector('#script-search');
+          if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+        });
+        el.querySelectorAll('[data-scat]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ui.scriptCategory = btn.dataset.scat;
+            renderScriptsView();
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          });
+        });
+        el.querySelectorAll('[data-fav-script]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const s = state.scripts.find((x) => x.id === btn.dataset.favScript);
+            if (s) s.favorite = !s.favorite;
+            saveState();
+            renderScriptsView();
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          });
+        });
+        el.querySelectorAll('[data-bm-script]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const s = state.scripts.find((x) => x.id === btn.dataset.bmScript);
+            if (!s) return;
+            openBookmarkItemModal(null, {
+              title: s.title,
+              url: s.articleUrl || s.videoUrl || 'https://wol.jw.org/ko/wol/h/r8/lp-ko',
+              type: s.videoUrl && !s.articleUrl ? 'video' : 'article',
+              note: s.situation || ''
+            });
+          });
+        });
+        el.querySelectorAll('[data-copy-script]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const s = state.scripts.find((x) => x.id === btn.dataset.copyScript);
+            if (!s) return;
+            copyText(s.content).then(() => toast('대본을 클립보드에 복사했습니다.', 'emerald'));
+          });
+        });
+        el.querySelectorAll('[data-edit-script]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const s = state.scripts.find((x) => x.id === btn.dataset.editScript);
+            if (s) openScriptFormModal(s);
+          });
+        });
+        el.querySelectorAll('[data-del-script]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.delScript;
+            openConfirmModal('대본 삭제', '이 봉사 대본을 삭제할까요?', '삭제', () => {
+              state.scripts = state.scripts.filter((x) => x.id !== id);
+              saveState();
+              renderScriptsView();
+              if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+              toast('대본을 삭제했습니다.');
+            }, true);
+          });
+        });
+      }
+
+      function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+        }
+        fallbackCopy(text);
+        return Promise.resolve();
+      }
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        ta.remove();
+      }
+
+      function openScriptFormModal(existing = null) {
+        openModal(`
+          <div class="p-5 space-y-4 overflow-y-auto">
+            <div class="flex items-center justify-between">
+              <h3 class="text-lg font-bold text-slate-900">${existing ? '봉사 대본 수정' : '새 봉사 대본 추가'}</h3>
+              <button type="button" id="sf-close" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form id="sf-form" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">상황 분류</label>
+                <select name="category" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                  ${SCRIPT_CATEGORIES.map((c) => `<option value="${c}" ${existing && existing.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">대본 제목 *</label>
+                <input name="title" required value="${escapeHtml(existing ? existing.title : '')}" placeholder="예: 비 오는 날 호별 인사" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">사용 상황 메모</label>
+                <input name="situation" value="${escapeHtml(existing ? (existing.situation || '') : '')}" placeholder="예: 짧은 시간 안에 위로 성구를 전할 때" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">대본 내용 *</label>
+                <textarea name="content" rows="5" required placeholder="실제로 사용할 말투로 자연스럽게 작성해 두세요." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm leading-relaxed">${escapeHtml(existing ? existing.content : '')}</textarea>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">JW.ORG 동영상 링크 (선택)</label>
+                  <input name="videoUrl" type="url" value="${escapeHtml(existing ? (existing.videoUrl || '') : '')}" placeholder="https://www.jw.org/ko/..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">WOL·JW.ORG 기사 링크 (선택)</label>
+                  <input name="articleUrl" type="url" value="${escapeHtml(existing ? (existing.articleUrl || '') : '')}" placeholder="https://wol.jw.org/ko/..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                </div>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" id="sf-cancel" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700">취소</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">저장</button>
+              </div>
+            </form>
+          </div>
+        `, (panel) => {
+          panel.querySelector('#sf-close').addEventListener('click', closeModal);
+          panel.querySelector('#sf-cancel').addEventListener('click', closeModal);
+          panel.querySelector('#sf-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const title = (fd.get('title') || '').trim();
+            const content = (fd.get('content') || '').trim();
+            if (!title || !content) return;
+            if (existing) {
+              existing.category = fd.get('category') || '호별 봉사';
+              existing.title = title;
+              existing.situation = (fd.get('situation') || '').trim();
+              existing.content = content;
+              existing.videoUrl = (fd.get('videoUrl') || '').trim();
+              existing.articleUrl = (fd.get('articleUrl') || '').trim();
+              existing.updatedAt = todayISO();
+            } else {
+              state.scripts.unshift({
+                id: uid('sc'),
+                category: fd.get('category') || '호별 봉사',
+                title,
+                situation: (fd.get('situation') || '').trim(),
+                content,
+                videoUrl: (fd.get('videoUrl') || '').trim(),
+                articleUrl: (fd.get('articleUrl') || '').trim(),
+                favorite: false,
+                updatedAt: todayISO()
+              });
+            }
+            saveState();
+            closeModal();
+            renderScriptsView();
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+            toast(existing ? '대본을 수정했습니다.' : '새 대본을 추가했습니다.', 'emerald');
+          });
+        });
+      }
+
+      // ---------- View 5.5: Chrome-style Folder Bookmarks (즐겨찾기) ----------
+      function getFolderPath(folderId) {
+        const path = [];
+        let cur = folderId;
+        const guard = new Set();
+        while (cur && !guard.has(cur)) {
+          guard.add(cur);
+          const f = state.bookmarks.folders.find((x) => x.id === cur);
+          if (!f) break;
+          path.unshift(f);
+          cur = f.parentId || null;
+        }
+        return path;
+      }
+
+      function renderBookmarksView() {
+        const el = document.getElementById('view-bookmarks');
+        if (!state.bookmarks) state.bookmarks = buildDefaultBookmarks();
+        const folders = state.bookmarks.folders;
+        const items = state.bookmarks.items;
+        const curId = ui.bmFolderId || null;
+        const q = (ui.bmSearch || '').trim().toLowerCase();
+        const path = getFolderPath(curId);
+
+        const visibleFolders = q
+          ? folders.filter((f) => f.name.toLowerCase().includes(q))
+          : folders.filter((f) => (f.parentId || null) === curId);
+
+        const visibleItems = q
+          ? items.filter((it) => [it.title, it.url, it.note].join(' ').toLowerCase().includes(q))
+          : items.filter((it) => (it.folderId || null) === curId);
+
+        const typeIcon = (t) => t === 'video' ? 'video' : t === 'article' ? 'file-text' : 'bookmark';
+        const typeBadge = (t) => t === 'video'
+          ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold">동영상</span>'
+          : t === 'article'
+            ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">기사</span>'
+            : '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">링크</span>';
+
+        el.innerHTML = `
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <!-- Top Toolbar -->
+            <div class="p-4 sm:p-5 border-b border-slate-200 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <i data-lucide="folder-heart" class="w-5 h-5 text-blue-600"></i> 즐겨찾기 (크롬 북마크 폴더)
+                  </h2>
+                  <p class="text-xs text-slate-500 mt-0.5">폴더와 하위 폴더를 제한 없이 추가하고, JW.ORG 동영상·WOL 기사를 정리하세요.</p>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button id="bm-add-folder" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold flex items-center gap-1">
+                    <i data-lucide="folder-plus" class="w-4 h-4"></i> 폴더 추가
+                  </button>
+                  <button id="bm-add-item" class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1">
+                    <i data-lucide="plus" class="w-4 h-4"></i> 북마크 추가
+                  </button>
+                </div>
+              </div>
+
+              <!-- Search + Chrome Import/Export -->
+              <div class="flex flex-col sm:flex-row gap-2">
+                <div class="relative flex-1">
+                  <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                  <input id="bm-search" type="text" value="${escapeHtml(ui.bmSearch)}" placeholder="폴더명, 기사 제목, URL 검색" class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div class="flex gap-1.5 shrink-0">
+                  <button id="bm-export-chrome" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i> 크롬용 HTML 내보내기
+                  </button>
+                </div>
+              </div>
+
+              <!-- Breadcrumb -->
+              <div class="flex items-center gap-1 text-xs flex-wrap pt-1">
+                <button data-bm-nav="" class="px-2 py-1 rounded-lg hover:bg-slate-100 font-semibold ${!curId ? 'text-blue-700 bg-blue-50' : 'text-slate-600'} flex items-center gap-1">
+                  <i data-lucide="home" class="w-3.5 h-3.5"></i> 전체 북마크
+                </button>
+                ${path.map((pf) => `
+                  <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>
+                  <button data-bm-nav="${escapeHtml(pf.id)}" class="px-2 py-1 rounded-lg hover:bg-slate-100 font-semibold ${pf.id === curId ? 'text-blue-700 bg-blue-50' : 'text-slate-600'}">${escapeHtml(pf.name)}</button>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- Chrome-like Folder List Rows -->
+            <div class="divide-y divide-slate-100">
+              ${visibleFolders.map((f) => {
+                const subCount = folders.filter((x) => x.parentId === f.id).length;
+                const itemCount = items.filter((x) => x.folderId === f.id).length;
+                return `
+                  <div class="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 hover:bg-slate-50 transition group">
+                    <button data-bm-open-folder="${escapeHtml(f.id)}" class="flex-1 flex items-center gap-3 text-left min-w-0">
+                      <i data-lucide="folder" class="w-5 h-5 text-slate-500 shrink-0"></i>
+                      <span class="text-sm font-medium text-slate-900 truncate">${escapeHtml(f.name)}</span>
+                      <span class="text-[11px] text-slate-400 shrink-0">${subCount > 0 ? `하위 ${subCount}` : ''}${subCount > 0 && itemCount > 0 ? ' · ' : ''}${itemCount > 0 ? `${itemCount}개` : ''}</span>
+                    </button>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button data-bm-rename-folder="${escapeHtml(f.id)}" class="p-1.5 rounded-lg hover:bg-slate-200/70 text-slate-400 hover:text-slate-700" title="폴더 이름 변경"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                      <button data-bm-del-folder="${escapeHtml(f.id)}" class="p-1.5 rounded-lg hover:bg-rose-50 text-slate-400 hover:text-rose-600" title="폴더 삭제"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                      <button data-bm-open-folder="${escapeHtml(f.id)}" class="p-1 text-slate-400" title="열기"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+
+              ${visibleItems.map((it) => `
+                <div class="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 hover:bg-blue-50/40 transition">
+                  <a href="${escapeHtml(it.url)}" target="_blank" rel="noopener noreferrer" class="flex-1 flex items-start gap-3 min-w-0">
+                    <div class="w-7 h-7 rounded-lg bg-slate-100 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
+                      <i data-lucide="${typeIcon(it.type)}" class="w-4 h-4"></i>
+                    </div>
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="text-sm font-semibold text-slate-900 hover:text-blue-700 truncate">${escapeHtml(it.title)}</span>
+                        ${typeBadge(it.type)}
+                      </div>
+                      <p class="text-[11px] text-slate-400 truncate">${escapeHtml(it.url)}</p>
+                      ${it.note ? `<p class="text-xs text-slate-600 mt-0.5">${escapeHtml(it.note)}</p>` : ''}
+                    </div>
+                  </a>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button data-bm-edit-item="${escapeHtml(it.id)}" class="p-1.5 rounded-lg hover:bg-slate-200/70 text-slate-400 hover:text-slate-700" title="수정"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                    <button data-bm-del-item="${escapeHtml(it.id)}" class="p-1.5 rounded-lg hover:bg-rose-50 text-slate-400 hover:text-rose-600" title="삭제"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                  </div>
+                </div>
+              `).join('')}
+
+              ${visibleFolders.length === 0 && visibleItems.length === 0 ? `
+                <div class="p-10 text-center space-y-2">
+                  <p class="text-sm text-slate-400">${q ? '검색 결과가 없습니다.' : '이 폴더가 비어 있습니다. 하위 폴더나 북마크를 추가해 보세요.'}</p>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `;
+
+        // Listeners
+        el.querySelector('#bm-add-folder').addEventListener('click', () => openBookmarkFolderModal(null, curId));
+        el.querySelector('#bm-add-item').addEventListener('click', () => openBookmarkItemModal(null, { folderId: curId }));
+        el.querySelector('#bm-export-chrome').addEventListener('click', exportChromeBookmarksHtml);
+
+        const sInput = el.querySelector('#bm-search');
+        sInput.addEventListener('input', (e) => {
+          ui.bmSearch = e.target.value;
+          const pos = e.target.selectionStart;
+          renderBookmarksView();
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          const next = el.querySelector('#bm-search');
+          if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+        });
+
+        el.querySelectorAll('[data-bm-nav]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ui.bmFolderId = btn.dataset.bmNav || null;
+            ui.bmSearch = '';
+            renderBookmarksView();
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          });
+        });
+
+        el.querySelectorAll('[data-bm-open-folder]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ui.bmFolderId = btn.dataset.bmOpenFolder;
+            ui.bmSearch = '';
+            renderBookmarksView();
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          });
+        });
+
+        el.querySelectorAll('[data-bm-rename-folder]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const f = folders.find((x) => x.id === btn.dataset.bmRenameFolder);
+            if (f) openBookmarkFolderModal(f, f.parentId);
+          });
+        });
+
+        el.querySelectorAll('[data-bm-del-folder]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const fid = btn.dataset.bmDelFolder;
+            const f = folders.find((x) => x.id === fid);
+            if (!f) return;
+            openConfirmModal('폴더 삭제', `'${f.name}' 폴더와 안의 하위 폴더·북마크를 함께 삭제할까요?`, '삭제', () => {
+              const toRemove = new Set([fid]);
+              let changed = true;
+              while (changed) {
+                changed = false;
+                folders.forEach((sub) => {
+                  if (sub.parentId && toRemove.has(sub.parentId) && !toRemove.has(sub.id)) {
+                    toRemove.add(sub.id);
+                    changed = true;
+                  }
+                });
+              }
+              state.bookmarks.folders = folders.filter((x) => !toRemove.has(x.id));
+              state.bookmarks.items = items.filter((x) => !toRemove.has(x.folderId));
+              if (toRemove.has(ui.bmFolderId)) ui.bmFolderId = f.parentId || null;
+              saveState();
+              renderBookmarksView();
+              if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+              toast('폴더를 삭제했습니다.');
+            }, true);
+          });
+        });
+
+        el.querySelectorAll('[data-bm-edit-item]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const it = items.find((x) => x.id === btn.dataset.bmEditItem);
+            if (it) openBookmarkItemModal(it);
+          });
+        });
+
+        el.querySelectorAll('[data-bm-del-item]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.bmDelItem;
+            openConfirmModal('북마크 삭제', '이 즐겨찾기 항목을 삭제할까요?', '삭제', () => {
+              state.bookmarks.items = state.bookmarks.items.filter((x) => x.id !== id);
+              saveState();
+              renderBookmarksView();
+              if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+              toast('북마크를 삭제했습니다.');
+            }, true);
+          });
+        });
+      }
+
+      function openBookmarkFolderModal(existing = null, parentId = null) {
+        openModal(`
+          <div class="p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <h3 class="text-lg font-bold text-slate-900">${existing ? '폴더 이름 변경' : '새 북마크 폴더 추가'}</h3>
+              <button type="button" id="bf-close" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form id="bf-form" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">폴더 이름 *</label>
+                <input name="name" required value="${escapeHtml(existing ? existing.name : '')}" placeholder="예: 봉사, 연설, 연구, 성구 해설" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" id="bf-cancel" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700">취소</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold">저장</button>
+              </div>
+            </form>
+          </div>
+        `, (panel) => {
+          panel.querySelector('#bf-close').addEventListener('click', closeModal);
+          panel.querySelector('#bf-cancel').addEventListener('click', closeModal);
+          panel.querySelector('#bf-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const name = (new FormData(e.target).get('name') || '').trim();
+            if (!name) return;
+            if (existing) {
+              existing.name = name;
+            } else {
+              state.bookmarks.folders.push({ id: uid('bf'), name, parentId: parentId || null });
+            }
+            saveState();
+            closeModal();
+            renderBookmarksView();
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+            toast(existing ? '폴더 이름을 변경했습니다.' : `'${name}' 폴더를 추가했습니다.`, 'emerald');
+          });
+        });
+      }
+
+      function openBookmarkItemModal(existing = null, defaults = {}) {
+        const curFolder = existing ? (existing.folderId || '') : (defaults.folderId || ui.bmFolderId || '');
+        const folders = state.bookmarks.folders;
+        openModal(`
+          <div class="p-5 space-y-4 overflow-y-auto">
+            <div class="flex items-center justify-between">
+              <h3 class="text-lg font-bold text-slate-900">${existing ? '북마크 수정' : '즐겨찾기 추가'}</h3>
+              <button type="button" id="bi-close" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form id="bi-form" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">저장할 폴더</label>
+                <select name="folderId" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                  <option value="">전체 북마크 (최상위)</option>
+                  ${folders.map((f) => `<option value="${escapeHtml(f.id)}" ${curFolder === f.id ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">유형</label>
+                <select name="type" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                  <option value="link" ${(existing?.type || defaults.type) === 'link' ? 'selected' : ''}>일반 링크</option>
+                  <option value="article" ${(existing?.type || defaults.type) === 'article' ? 'selected' : ''}>WOL·JW.ORG 기사</option>
+                  <option value="video" ${(existing?.type || defaults.type) === 'video' ? 'selected' : ''}>JW.ORG 동영상</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">제목 *</label>
+                <input name="title" required value="${escapeHtml(existing ? existing.title : (defaults.title || ''))}" placeholder="예: 마음의 평안을 얻는 방법" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">URL *</label>
+                <input name="url" type="url" required value="${escapeHtml(existing ? existing.url : (defaults.url || 'https://'))}" placeholder="https://www.jw.org/ko/..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">메모 (선택)</label>
+                <input name="note" value="${escapeHtml(existing ? (existing.note || '') : (defaults.note || ''))}" placeholder="예: 언덕 커피 다음 방문 때 참고" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" id="bi-cancel" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700">취소</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">저장</button>
+              </div>
+            </form>
+          </div>
+        `, (panel) => {
+          panel.querySelector('#bi-close').addEventListener('click', closeModal);
+          panel.querySelector('#bi-cancel').addEventListener('click', closeModal);
+          panel.querySelector('#bi-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const title = (fd.get('title') || '').trim();
+            const url = (fd.get('url') || '').trim();
+            if (!title || !url) return;
+            if (existing) {
+              existing.folderId = fd.get('folderId') || null;
+              existing.type = fd.get('type') || 'link';
+              existing.title = title;
+              existing.url = url;
+              existing.note = (fd.get('note') || '').trim();
+            } else {
+              state.bookmarks.items.unshift({
+                id: uid('bm'),
+                folderId: fd.get('folderId') || null,
+                type: fd.get('type') || 'link',
+                title,
+                url,
+                note: (fd.get('note') || '').trim()
+              });
+            }
+            saveState();
+            closeModal();
+            if (ui.view === 'bookmarks') {
+              renderBookmarksView();
+              if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+            }
+            toast(existing ? '북마크를 수정했습니다.' : '즐겨찾기 폴더에 저장했습니다.', 'emerald');
+          });
+        });
+      }
+
+      function exportChromeBookmarksHtml() {
+        const { folders, items } = state.bookmarks;
+        function renderLevel(parentId, indent) {
+          let out = '';
+          folders.filter((f) => (f.parentId || null) === parentId).forEach((f) => {
+            out += `${indent}<DT><H3>${escapeHtml(f.name)}</H3>
+${indent}<DL><p>
+`;
+            out += renderLevel(f.id, indent + '  ');
+            out += `${indent}</DL><p>
+`;
+          });
+          items.filter((it) => (it.folderId || null) === parentId).forEach((it) => {
+            out += `${indent}<DT><A HREF="${escapeHtml(it.url)}">${escapeHtml(it.title)}</A>
+`;
+          });
+          return out;
+        }
+        const html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+<TITLE>야외 봉사 플래너 북마크</TITLE>
+<H1>Bookmarks</H1>
+<DL><p>
+${renderLevel(null, '  ')}</DL><p>
+`;
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `field-service-bookmarks-${todayISO()}.html`;
+        a.click();
+        URL.revokeObjectURL(url);
+        toast('구글 크롬에서 가져올 수 있는 북마크 HTML 파일을 저장했습니다.', 'emerald');
+      }
+
+      // ---------- View 6: Cloud Sync (Google Drive / OneDrive) & Settings ----------
+      function renderSyncView() {
+        const el = document.getElementById('view-sync');
+        const st = state.settings;
+        const providerName = st.syncProvider === 'gdrive' ? 'Google Drive' : 'Microsoft OneDrive';
+
+        el.innerHTML = `
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <!-- Cloud Sync Card -->
+            <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div>
+                <h2 class="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <i data-lucide="cloud" class="w-5 h-5 text-blue-600"></i> 클라우드 동기화 (Google Drive · OneDrive)
+                </h2>
+                <p class="text-xs text-slate-500 mt-1">Dropbox 대신 선호하는 클라우드를 선택해 백업 파일을 보관하고 다른 기기에서 복원할 수 있습니다.</p>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button data-provider="gdrive" class="p-4 rounded-2xl border text-left transition ${st.syncProvider === 'gdrive' ? 'border-blue-500 bg-blue-50/70 ring-1 ring-blue-300' : 'border-slate-200 hover:bg-slate-50'}">
+                  <div class="flex items-center justify-between">
+                    <span class="text-sm font-bold text-slate-900">Google Drive</span>
+                    ${st.syncProvider === 'gdrive' ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-600 text-white font-semibold">선택됨</span>' : ''}
+                  </div>
+                  <p class="text-xs text-slate-500 mt-1">구글 계정 드라이브에 JSON 백업 저장 및 복원</p>
+                </button>
+                <button data-provider="onedrive" class="p-4 rounded-2xl border text-left transition ${st.syncProvider === 'onedrive' ? 'border-blue-500 bg-blue-50/70 ring-1 ring-blue-300' : 'border-slate-200 hover:bg-slate-50'}">
+                  <div class="flex items-center justify-between">
+                    <span class="text-sm font-bold text-slate-900">Microsoft OneDrive</span>
+                    ${st.syncProvider === 'onedrive' ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-600 text-white font-semibold">선택됨</span>' : ''}
+                  </div>
+                  <p class="text-xs text-slate-500 mt-1">원드라이브 폴더에 JSON 백업 저장 및 복원</p>
+                </button>
+              </div>
+
+              <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs text-slate-700 leading-relaxed">
+                <p class="font-bold text-slate-900">현재 ${providerName} 백업·복원 상태</p>
+                <p>마지막 백업일: <strong>${escapeHtml(st.lastBackupDate || '아직 백업 기록 없음')}</strong></p>
+                <p class="text-slate-500">아래 버튼으로 전체 데이터(시간 기록·재방문·성서 연구·이미지·대본)를 JSON 파일로 내려받아 ${providerName}의 전용 폴더에 올리면 기기 간 안전하게 옮길 수 있습니다.</p>
+                <p class="text-slate-500">자동 OAuth 실시간 동기화 기능은 별도 배포 환경(Google Drive API / Microsoft Graph API Client ID 등록)에서 활성화됩니다.</p>
+              </div>
+
+              <div class="flex flex-wrap gap-2.5">
+                <button id="btn-export-json" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2">
+                  <i data-lucide="download" class="w-4 h-4"></i> 백업 파일 내보내기 (JSON)
+                </button>
+                <label class="cursor-pointer px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold flex items-center gap-2">
+                  <i data-lucide="upload" class="w-4 h-4"></i> 백업 파일 복원 (JSON)
+                  <input id="input-import-json" type="file" accept="application/json,.json" class="hidden" />
+                </label>
+                <button id="btn-export-csv" class="px-4 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-sm font-semibold flex items-center gap-2">
+                  <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> 월간 보고 CSV 내보내기
+                </button>
+              </div>
+            </div>
+
+            <!-- Settings Card -->
+            <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="sliders-horizontal" class="w-5 h-5 text-slate-600"></i> 기본 설정 · 시간 유형
+              </h3>
+              <form id="settings-form" class="space-y-3">
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">월간 목표 (시간)</label>
+                    <input type="number" name="monthlyGoalHours" min="0" max="200" value="${st.monthlyGoalHours}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm tabular-nums" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">백업 알림 주기 (일)</label>
+                    <input type="number" name="backupReminderDays" min="7" max="365" value="${st.backupReminderDays}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm tabular-nums" />
+                  </div>
+                </div>
+
+                <div class="pt-2 border-t border-slate-100 space-y-2">
+                  <p class="text-xs font-bold text-slate-700">봉사 시간 유형 (ServicePlanner 스타일)</p>
+                  ${st.categories.map((c, idx) => `
+                    <div class="flex items-center gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200">
+                      <input type="checkbox" name="cat_en_${idx}" ${c.enabled ? 'checked' : ''} class="w-4 h-4 accent-blue-600" />
+                      <input type="text" name="cat_name_${idx}" value="${escapeHtml(c.name)}" class="flex-1 min-w-0 px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-medium" />
+                      <label class="flex items-center gap-1 text-[11px] text-slate-600 shrink-0">
+                        <input type="checkbox" name="cat_rep_${idx}" ${c.includeInReport ? 'checked' : ''} class="w-3.5 h-3.5 accent-emerald-600" />
+                        보고 포함
+                      </label>
+                    </div>
+                  `).join('')}
+                </div>
+
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold">설정 저장</button>
+              </form>
+
+              <div class="pt-3 border-t border-slate-100 flex flex-wrap gap-2">
+                <button id="btn-reset-sample" class="text-xs font-medium text-slate-500 hover:text-slate-800 underline">기본 폴더 복원</button>
+                <span class="text-slate-300">|</span>
+                <button id="btn-clear-all" class="text-xs font-medium text-rose-500 hover:text-rose-700 underline">모든 데이터 비우기</button>
+              </div>
+            </div>
+          </div>
+        `;
+
+        el.querySelectorAll('[data-provider]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.settings.syncProvider = btn.dataset.provider;
+            saveState();
+            renderSyncView();
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+            toast(`${btn.dataset.provider === 'gdrive' ? 'Google Drive' : 'Microsoft OneDrive'}를 기본 동기화 대상으로 선택했습니다.`);
+          });
+        });
+
+        el.querySelector('#btn-export-json').addEventListener('click', () => {
+          state.settings.lastBackupDate = todayISO();
+          saveState();
+          const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `field-service-backup-${todayISO()}.json`;
+          a.click();
+          URL.revokeObjectURL(url);
+          renderSyncView();
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          toast(`백업 파일을 내려받았습니다. ${providerName} 폴더에 저장해 주세요.`, 'emerald');
+        });
+
+        el.querySelector('#input-import-json').addEventListener('change', (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(reader.result);
+              if (!parsed || typeof parsed !== 'object') throw new Error('Invalid JSON');
+              const def = buildDefaultState();
+              state = {
+                settings: { ...def.settings, ...(parsed.settings || {}) },
+                timer: { ...def.timer, ...(parsed.timer || {}) },
+                dailyLogs: Array.isArray(parsed.dailyLogs) ? parsed.dailyLogs : [],
+                events: Array.isArray(parsed.events) ? parsed.events : [],
+                bookmarks: parsed.bookmarks && Array.isArray(parsed.bookmarks.folders) ? parsed.bookmarks : buildDefaultBookmarks(),
+                returnVisits: Array.isArray(parsed.returnVisits) ? parsed.returnVisits : [],
+                bibleStudies: Array.isArray(parsed.bibleStudies) ? parsed.bibleStudies : [],
+                scripts: Array.isArray(parsed.scripts) ? parsed.scripts : []
+              };
+              saveState();
+              renderCurrentView();
+              toast('백업 데이터를 복원했습니다.', 'emerald');
+            } catch (err) {
+              toast('유효한 JSON 백업 파일이 아닙니다.', 'rose');
+            }
+          };
+          reader.readAsText(file);
+        });
+
+        el.querySelector('#btn-export-csv').addEventListener('click', () => {
+          const rows = [['날짜', '유형', '시간(분)', '메모']];
+          state.dailyLogs
+            .slice()
+            .sort((a, b) => a.date.localeCompare(b.date))
+            .forEach((l) => {
+              const cat = state.settings.categories.find((c) => c.id === l.categoryId);
+              rows.push([
+                l.date,
+                cat ? cat.name : '야외 봉사',
+                String(l.minutes),
+                `"${(l.note || '').replace(/"/g, '""')}"`
+              ]);
+            });
+          const csv = '\uFEFF' + rows.map((r) => r.join(',')).join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `field-service-report-${ui.calMonth}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+          toast('CSV 파일을 내려받았습니다.', 'emerald');
+        });
+
+        el.querySelector('#settings-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          state.settings.monthlyGoalHours = Math.max(0, parseInt(fd.get('monthlyGoalHours'), 10) || 0);
+          state.settings.backupReminderDays = Math.max(7, parseInt(fd.get('backupReminderDays'), 10) || 60);
+          state.settings.categories = state.settings.categories.map((c, idx) => ({
+            ...c,
+            enabled: idx === 0 ? true : fd.get(`cat_en_${idx}`) === 'on',
+            name: (fd.get(`cat_name_${idx}`) || c.name).trim() || c.name,
+            includeInReport: fd.get(`cat_rep_${idx}`) === 'on'
+          }));
+          saveState();
+          toast('설정을 저장했습니다.', 'emerald');
+        });
+
+        el.querySelector('#btn-reset-sample').addEventListener('click', () => {
+          openConfirmModal('기본 북마크 폴더 복원', '북마크에 기본 폴더 16개(봉사, 연설, 연구, 성구 해설 등)를 추가할까요?', '추가', () => {
+            const defBm = buildDefaultBookmarks();
+            const existingNames = new Set(state.bookmarks.folders.map((f) => f.name));
+            defBm.folders.forEach((f) => {
+              if (!existingNames.has(f.name)) state.bookmarks.folders.push({ ...f, id: uid('bf') });
+            });
+            saveState();
+            renderCurrentView();
+            toast('기본 북마크 폴더를 추가했습니다.', 'emerald');
+          });
+        });
+
+        el.querySelector('#btn-clear-all').addEventListener('click', () => {
+          openConfirmModal('모든 데이터 비우기', '저장된 모든 기록, 재방문, 성서 연구, 대본을 삭제할까요? 삭제 전에 JSON 백업을 권장합니다.', '전체 삭제', () => {
+            const def = buildDefaultState();
+            state = {
+              settings: def.settings,
+              timer: def.timer,
+              dailyLogs: [],
+              events: [],
+              bookmarks: { folders: [], items: [] },
+              returnVisits: [],
+              bibleStudies: [],
+              scripts: []
+            };
+            ui.selectedContact = null;
+            saveState();
+            renderCurrentView();
+            toast('모든 데이터를 비웠습니다.');
+          }, true);
+        });
+      }
+
+      // ---------- Wire Global Navigation ----------
+      document.querySelectorAll('[data-nav]').forEach((btn) => {
+        btn.addEventListener('click', () => switchView(btn.dataset.nav));
+      });
+      document.getElementById('btn-open-sync').addEventListener('click', () => switchView('sync'));
+      document.getElementById('mini-timer-pill').addEventListener('click', () => switchView('today'));
+
+      // Boot
+      switchView('today');
+    })();
+  </script>
+</body>
+</html>
