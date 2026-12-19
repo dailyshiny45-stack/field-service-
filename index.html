@@ -387,7 +387,8 @@
         { id: 'blue', label: '파랑', bg: 'bg-blue-500', dot: 'bg-blue-500' },
         { id: 'emerald', label: '초록', bg: 'bg-emerald-500', dot: 'bg-emerald-500' },
         { id: 'amber', label: '노랑', bg: 'bg-amber-400', dot: 'bg-amber-400' },
-        { id: 'rose', label: '빨강', bg: 'bg-rose-500', dot: 'bg-rose-500' }
+        { id: 'rose', label: '빨강', bg: 'bg-rose-500', dot: 'bg-rose-500' },
+        { id: 'purple', label: '보라', bg: 'bg-purple-500', dot: 'bg-purple-500' }
       ];
 
       function buildDefaultState() {
@@ -406,10 +407,13 @@
             lastCloudSyncAt: '',
             backupReminderDays: 60,
             lastBackupDate: '',
+            manualStudyCounts: {},
             categories: [
               { id: 'ministry', name: '야외 봉사', enabled: true, includeInReport: true, color: '#2563eb' },
-              { id: 'other1', name: 'LDC·건축', enabled: false, includeInReport: true, color: '#0d9488' },
-              { id: 'other2', name: '기타 임명', enabled: false, includeInReport: false, color: '#7c3aed' }
+              { id: 'door', name: '호별', enabled: true, includeInReport: true, color: '#0d9488' },
+              { id: 'rv_time', name: '재방', enabled: true, includeInReport: true, color: '#ea580c' },
+              { id: 'study_time', name: '연구', enabled: true, includeInReport: true, color: '#7c3aed' },
+              { id: 'informal', name: '비공식 증거', enabled: true, includeInReport: true, color: '#db2777' }
             ]
           },
           timer: {
@@ -435,14 +439,39 @@
           if (!raw) return buildDefaultState();
           const parsed = JSON.parse(raw);
           const def = buildDefaultState();
+          const mergedSettings = { ...def.settings, ...(parsed.settings || {}) };
+          if (!mergedSettings.manualStudyCounts || typeof mergedSettings.manualStudyCounts !== 'object') {
+            mergedSettings.manualStudyCounts = {};
+          }
+          const existingCats = Array.isArray(mergedSettings.categories) ? [...mergedSettings.categories] : [];
+          const requiredCats = def.settings.categories;
+          requiredCats.forEach((rc) => {
+            if (!existingCats.some((c) => c.id === rc.id)) {
+              existingCats.push({ ...rc });
+            }
+          });
+          // Ensure all 5 core ministry types are enabled and ordered first
+          const coreIds = requiredCats.map((rc) => rc.id);
+          const orderedCats = [];
+          coreIds.forEach((cid) => {
+            const found = existingCats.find((c) => c.id === cid);
+            if (found) orderedCats.push({ ...found, enabled: true });
+          });
+          existingCats.forEach((c) => {
+            if (!coreIds.includes(c.id)) orderedCats.push(c);
+          });
+          mergedSettings.categories = orderedCats;
+          const loadedStudies = Array.isArray(parsed.bibleStudies)
+            ? parsed.bibleStudies.map((s) => ({ ...s, includeInReport: s.includeInReport !== false }))
+            : def.bibleStudies;
           return {
-            settings: { ...def.settings, ...(parsed.settings || {}) },
+            settings: mergedSettings,
             timer: { ...def.timer, ...(parsed.timer || {}) },
             dailyLogs: Array.isArray(parsed.dailyLogs) ? parsed.dailyLogs : def.dailyLogs,
             events: Array.isArray(parsed.events) ? parsed.events : def.events,
             bookmarks: parsed.bookmarks && Array.isArray(parsed.bookmarks.folders) ? parsed.bookmarks : def.bookmarks,
             returnVisits: Array.isArray(parsed.returnVisits) ? parsed.returnVisits : def.returnVisits,
-            bibleStudies: Array.isArray(parsed.bibleStudies) ? parsed.bibleStudies : def.bibleStudies,
+            bibleStudies: loadedStudies,
             scripts: Array.isArray(parsed.scripts) ? parsed.scripts : def.scripts
           };
         } catch (e) {
@@ -696,6 +725,8 @@
         const totalYearMinutes = monthlyBreakdown.reduce((a, b) => a + b.minutes, 0);
         const selMonthSum = getMonthSummary(selectedYM);
         const selMonthMinutes = selMonthSum.reportMinutes;
+        const selCarryInMin = selMonthSum.carryInMin || 0;
+        const selCarryOutMin = selMonthSum.carryOutMin || 0;
         const selMonthRemainingMin = Math.max(0, monthlyGoalMin - selMonthMinutes);
         const selMonthOverMin = Math.max(0, selMonthMinutes - monthlyGoalMin);
         const selMonthPct = monthlyGoalMin > 0 ? Math.min(100, Math.round((selMonthMinutes / monthlyGoalMin) * 100)) : 0;
@@ -725,6 +756,8 @@
           monthlyGoalH,
           annualGoalH,
           selMonthMinutes,
+          selCarryInMin,
+          selCarryOutMin,
           selMonthRemainingMin,
           selMonthOverMin,
           selMonthPct,
@@ -785,7 +818,8 @@
         calMonth: todayISO().slice(0, 7),
         selectedDate: todayISO(),
         rvSearch: '',
-        rvFilter: 'all', // 'all' | 'active' | 'due' | 'inactive'
+        rvFilter: 'all',
+        wkCheckOffset: 0, // 'all' | 'active' | 'due' | 'inactive'
         bsSearch: '',
         bsFilter: 'all',
         selectedContact: null, // { kind: 'rv'|'bs', id: string }
@@ -1099,25 +1133,91 @@
       }
 
       // ---------- Calculations ----------
+      function getRawMonthReportMinutes(ym) {
+        return state.dailyLogs.reduce((acc, l) => {
+          if (!l.date || !l.date.startsWith(ym)) return acc;
+          const cat = state.settings.categories.find((c) => c.id === l.categoryId);
+          return (!cat || cat.includeInReport) ? acc + (l.minutes || 0) : acc;
+        }, 0);
+      }
+
+      function getNextYM(ym) {
+        const [y, m] = ym.split('-').map(Number);
+        const d = new Date(y, m, 1);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      }
+
+      function getPrevYM(ym) {
+        const [y, m] = ym.split('-').map(Number);
+        const d = new Date(y, m - 2, 1);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      }
+
+      // 50시간 초과 시 시간 단위는 이월하지 않고, 초과분의 '분 단위(1~59분)'만 다음 달로 이월
+      function getMonthCarryInfo(targetYM) {
+        const goalH = state.settings.pioneerMonthlyGoal || state.settings.monthlyGoalHours || 50;
+        const goalMin = goalH * 60;
+        const logMonths = state.dailyLogs.map((l) => (l.date || '').slice(0, 7)).filter((x) => /^\d{4}-\d{2}$/.test(x));
+        let startYM = targetYM;
+        if (logMonths.length > 0) {
+          const minLogYM = logMonths.sort()[0];
+          if (minLogYM < startYM) startYM = minLogYM;
+        }
+        let cursor = startYM;
+        let carryIn = 0;
+        let safety = 0;
+        while (cursor <= targetYM && safety < 240) {
+          const raw = getRawMonthReportMinutes(cursor);
+          const effective = raw + carryIn;
+          let carryOut = 0;
+          let reported = effective;
+          if (effective > goalMin) {
+            carryOut = (effective - goalMin) % 60;
+            reported = effective - carryOut;
+          }
+          if (cursor === targetYM) {
+            return { rawMinutes: raw, carryInMin: carryIn, carryOutMin: carryOut, effectiveMinutes: effective, reportMinutes: reported, goalMin };
+          }
+          carryIn = carryOut;
+          cursor = getNextYM(cursor);
+          safety++;
+        }
+        const raw = getRawMonthReportMinutes(targetYM);
+        return { rawMinutes: raw, carryInMin: 0, carryOutMin: 0, effectiveMinutes: raw, reportMinutes: raw, goalMin };
+      }
+
       function getMonthSummary(ym) {
         const logs = state.dailyLogs.filter((l) => l.date.startsWith(ym));
         const byCat = {};
         let totalMinutes = 0;
-        let reportMinutes = 0;
         logs.forEach((l) => {
           byCat[l.categoryId] = (byCat[l.categoryId] || 0) + (l.minutes || 0);
           totalMinutes += (l.minutes || 0);
-          const cat = state.settings.categories.find((c) => c.id === l.categoryId);
-          if (!cat || cat.includeInReport) reportMinutes += (l.minutes || 0);
         });
+        const carry = getMonthCarryInfo(ym);
         const rvVisitsThisMonth = state.returnVisits.reduce((acc, c) => {
-          return acc + c.visits.filter((v) => v.date.startsWith(ym) && v.type !== '부재·연락 실패' && v.type !== '비종교적 대화').length;
+          return acc + (c.visits || []).filter((v) => v.date.startsWith(ym) && v.type !== '부재·연락 실패' && v.type !== '비종교적 대화').length;
         }, 0);
-        const activeStudiesThisMonth = state.bibleStudies.filter((c) => c.status === 'active').length;
+        const autoStudiesThisMonth = state.bibleStudies.filter((c) => c.status === 'active' && c.includeInReport !== false).length;
+        const manualMap = state.settings.manualStudyCounts || {};
+        const hasManualStudy = Object.prototype.hasOwnProperty.call(manualMap, ym) && Number.isFinite(Number(manualMap[ym]));
+        const activeStudiesThisMonth = hasManualStudy ? Math.max(0, parseInt(manualMap[ym], 10)) : autoStudiesThisMonth;
         const studySessionsThisMonth = state.bibleStudies.reduce((acc, c) => {
-          return acc + c.visits.filter((v) => v.date.startsWith(ym)).length;
+          return acc + (c.visits || []).filter((v) => v.date.startsWith(ym)).length;
         }, 0);
-        return { totalMinutes, reportMinutes, byCat, rvVisitsThisMonth, activeStudiesThisMonth, studySessionsThisMonth };
+        return {
+          totalMinutes,
+          rawReportMinutes: carry.rawMinutes,
+          carryInMin: carry.carryInMin,
+          carryOutMin: carry.carryOutMin,
+          reportMinutes: carry.reportMinutes,
+          byCat,
+          rvVisitsThisMonth,
+          autoStudiesThisMonth,
+          hasManualStudy,
+          activeStudiesThisMonth,
+          studySessionsThisMonth
+        };
       }
 
       function getContactLastVisitDate(contact) {
@@ -1185,7 +1285,7 @@
         const categories = state.settings.categories.filter((c) => c.enabled);
 
         const todayStr = todayISO();
-        const dueRV = state.returnVisits.filter((c) => c.status === 'active' && c.nextVisitDate && c.nextVisitDate <= todayStr);
+        const dueRV = state.returnVisits.filter((c) => !c.hidden && c.status === 'active' && c.nextVisitDate && c.nextVisitDate <= todayStr);
         const dueBS = state.bibleStudies.filter((c) => c.status === 'active' && c.nextVisitDate && c.nextVisitDate <= todayStr);
 
         const statusBadge = t.status === 'running'
@@ -1209,10 +1309,19 @@
           </div>
         ` : '';
 
+        const TIMER_THEMES = {
+          ministry: { grad: 'from-blue-700 via-blue-600 to-indigo-700', btnText: 'text-blue-700', subText: 'text-blue-100' },
+          door: { grad: 'from-teal-700 via-teal-600 to-emerald-600', btnText: 'text-teal-700', subText: 'text-teal-100' },
+          rv_time: { grad: 'from-orange-600 via-orange-500 to-amber-500', btnText: 'text-orange-700', subText: 'text-orange-100' },
+          study_time: { grad: 'from-purple-700 via-violet-600 to-indigo-700', btnText: 'text-purple-700', subText: 'text-purple-100' },
+          informal: { grad: 'from-pink-600 via-rose-600 to-fuchsia-700', btnText: 'text-pink-700', subText: 'text-pink-100' }
+        };
+        const tTheme = TIMER_THEMES[t.categoryId] || TIMER_THEMES.ministry;
+
         el.innerHTML = `
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <!-- Timer Hero Card -->
-            <div class="lg:col-span-7 rounded-2xl bg-gradient-to-br from-blue-700 via-blue-600 to-indigo-700 text-white p-5 sm:p-6 shadow-md">
+            <div id="timer-hero-card" class="lg:col-span-7 rounded-2xl bg-gradient-to-br ${tTheme.grad} text-white p-5 sm:p-6 shadow-md transition-all duration-300">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p class="text-xs text-blue-100 font-medium">${escapeHtml(todayStr)} · 실시간 봉사 타이머</p>
@@ -1233,7 +1342,7 @@
 
               <div class="flex flex-wrap items-center justify-center gap-2.5">
                 ${t.status === 'idle' ? `
-                  <button id="btn-timer-start" class="flex-1 sm:flex-none min-w-[140px] px-5 py-3 rounded-xl bg-white text-blue-700 hover:bg-blue-50 font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
+                  <button id="btn-timer-start" class="flex-1 sm:flex-none min-w-[140px] px-5 py-3 rounded-xl bg-white ${tTheme.btnText} hover:bg-white/90 font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
                     <i data-lucide="play" class="w-4 h-4"></i> 봉사 시작
                   </button>
                 ` : ''}
@@ -1241,7 +1350,7 @@
                   <button id="btn-timer-pause" class="flex-1 sm:flex-none min-w-[130px] px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
                     <i data-lucide="pause" class="w-4 h-4"></i> 일시정지
                   </button>
-                  <button id="btn-timer-save" class="flex-1 sm:flex-none min-w-[130px] px-5 py-3 rounded-xl bg-white text-blue-700 hover:bg-blue-50 font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
+                  <button id="btn-timer-save" class="flex-1 sm:flex-none min-w-[130px] px-5 py-3 rounded-xl bg-white ${tTheme.btnText} hover:bg-white/90 font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
                     <i data-lucide="check-circle-2" class="w-4 h-4"></i> 종료·저장
                   </button>
                 ` : ''}
@@ -1249,7 +1358,7 @@
                   <button id="btn-timer-resume" class="flex-1 sm:flex-none min-w-[130px] px-5 py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-900 font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
                     <i data-lucide="play" class="w-4 h-4"></i> 다시 시작
                   </button>
-                  <button id="btn-timer-save" class="flex-1 sm:flex-none min-w-[130px] px-5 py-3 rounded-xl bg-white text-blue-700 hover:bg-blue-50 font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
+                  <button id="btn-timer-save" class="flex-1 sm:flex-none min-w-[130px] px-5 py-3 rounded-xl bg-white ${tTheme.btnText} hover:bg-white/90 font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
                     <i data-lucide="check-circle-2" class="w-4 h-4"></i> 종료·저장
                   </button>
                 ` : ''}
@@ -1420,6 +1529,8 @@
         if (catSel) catSel.addEventListener('change', (e) => {
           state.timer.categoryId = e.target.value;
           saveState();
+          renderTodayView();
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
         });
         const btnStart = el.querySelector('#btn-timer-start');
         if (btnStart) btnStart.addEventListener('click', startTimer);
@@ -1535,6 +1646,8 @@
                 <div>
                   <p class="text-2xl font-bold text-slate-900 tabular-nums">${formatMinutesKR(pio.selMonthMinutes)}</p>
                   <p class="text-xs text-slate-500 mt-0.5">${pio.monthlyGoalH}시간 목표 기준</p>
+                  ${pio.selCarryInMin > 0 ? `<p class="text-[11px] font-semibold text-emerald-700 mt-1">전달 이월 +${pio.selCarryInMin}분 포함</p>` : ''}
+                  ${pio.selCarryOutMin > 0 ? `<p class="text-[11px] font-semibold text-amber-700 mt-1">초과 ${pio.selCarryOutMin}분 → 다음 달 자동 이월 (이달 제외)</p>` : ''}
                 </div>
                 <div class="text-right">
                   ${pio.selMonthRemainingMin > 0
@@ -1627,11 +1740,16 @@
                     <p class="text-[11px] text-blue-700 font-medium">보고 시간</p>
                     <p class="text-lg font-bold text-blue-900 tabular-nums">${formatMinutesKR(summary.reportMinutes)}</p>
                     <p class="text-[10px] text-blue-600">목표 대비 ${pct}%</p>
+                    ${summary.carryInMin > 0 ? `<p class="text-[10px] font-semibold text-emerald-700 mt-0.5">전달 +${summary.carryInMin}분 이월됨</p>` : ''}
+                    ${summary.carryOutMin > 0 ? `<p class="text-[10px] font-semibold text-amber-700 mt-0.5">-${summary.carryOutMin}분 다음달 이월</p>` : ''}
                   </div>
                   <div class="p-3 rounded-xl bg-emerald-50">
-                    <p class="text-[11px] text-emerald-700 font-medium">성서 연구</p>
+                    <div class="flex items-center justify-between gap-1">
+                      <p class="text-[11px] text-emerald-700 font-medium">성서 연구</p>
+                      <button type="button" id="btn-edit-month-study" class="text-[10px] px-1.5 py-0.5 rounded bg-white/90 hover:bg-white border border-emerald-200 text-emerald-700 font-semibold">수정</button>
+                    </div>
                     <p class="text-lg font-bold text-emerald-900 tabular-nums">${summary.activeStudiesThisMonth}건</p>
-                    <p class="text-[10px] text-emerald-600">이달 ${summary.studySessionsThisMonth}회 진행</p>
+                    <p class="text-[10px] text-emerald-600">${summary.hasManualStudy ? '직접 입력됨' : `보고 포함 · ${summary.studySessionsThisMonth}회`}</p>
                   </div>
                 </div>
                 <div class="text-xs text-slate-600 space-y-1 pt-1 border-t border-slate-100">
@@ -1728,6 +1846,54 @@
           renderCalendarView();
           if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
         });
+        const editStudyCountBtn = el.querySelector('#btn-edit-month-study');
+        if (editStudyCountBtn) editStudyCountBtn.addEventListener('click', () => {
+          const curSum = getMonthSummary(ui.calMonth);
+          openModal(`
+            <div class="p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <h3 class="text-base font-bold text-slate-900">${month}월 성서 연구 보고 건수 수정</h3>
+                <button type="button" id="ms-close" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+              </div>
+              <form id="ms-form" class="space-y-3">
+                <p class="text-xs text-slate-500">자동 집계(보고 포함 체크된 진행 중 연구): <strong>${curSum.autoStudiesThisMonth}건</strong></p>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">직접 입력할 건수</label>
+                  <input type="number" name="count" min="0" max="999" value="${curSum.activeStudiesThisMonth}" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm tabular-nums" />
+                </div>
+                <div class="flex items-center justify-between gap-2 pt-2">
+                  <button type="button" id="ms-reset" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50">자동 계산 복귀</button>
+                  <div class="flex gap-2">
+                    <button type="button" id="ms-cancel" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700">취소</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">저장</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          `, (panel) => {
+            panel.querySelector('#ms-close').addEventListener('click', closeModal);
+            panel.querySelector('#ms-cancel').addEventListener('click', closeModal);
+            panel.querySelector('#ms-reset').addEventListener('click', () => {
+              if (state.settings.manualStudyCounts) delete state.settings.manualStudyCounts[ui.calMonth];
+              saveState();
+              closeModal();
+              renderCalendarView();
+              if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+              toast('성서 연구 건수를 자동 계산으로 복귀했습니다.');
+            });
+            panel.querySelector('#ms-form').addEventListener('submit', (e) => {
+              e.preventDefault();
+              const val = Math.max(0, parseInt(e.target.count.value || '0', 10));
+              if (!state.settings.manualStudyCounts) state.settings.manualStudyCounts = {};
+              state.settings.manualStudyCounts[ui.calMonth] = val;
+              saveState();
+              closeModal();
+              renderCalendarView();
+              if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+              toast(`${month}월 성서 연구 보고 건수를 ${val}건으로 저장했습니다.`, 'emerald');
+            });
+          });
+        });
         el.querySelector('#cal-add-event').addEventListener('click', () => openEventModal(ui.selectedDate));
         el.querySelector('#sel-day-add-ev').addEventListener('click', () => openEventModal(ui.selectedDate));
         el.querySelector('#cal-add-log').addEventListener('click', () => openLogModal(ui.selectedDate));
@@ -1819,7 +1985,7 @@
               </div>
               <div>
                 <label class="block text-xs font-semibold text-slate-600 mb-1">달력 색상 표시 (일별 메모)</label>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                   ${NOTE_COLORS.map((c) => `
                     <label class="cursor-pointer flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
                       <input type="radio" name="noteColor" value="${c.id}" ${curColor === c.id ? 'checked' : ''} class="sr-only peer" />
@@ -1967,7 +2133,16 @@
         const searchVal = (isRV ? ui.rvSearch : ui.bsSearch).trim().toLowerCase();
         const filterVal = isRV ? ui.rvFilter : ui.bsFilter;
 
+        const hiddenCount = isRV ? list.filter((c) => c.hidden).length : 0;
+        const visibleCount = isRV ? list.length - hiddenCount : list.length;
         const filtered = list.filter((c) => {
+          if (isRV) {
+            if (filterVal === 'hidden') {
+              if (!c.hidden) return false;
+            } else {
+              if (c.hidden) return false;
+            }
+          }
           if (filterVal === 'active' && c.status !== 'active') return false;
           if (filterVal === 'inactive' && c.status !== 'inactive') return false;
           if (filterVal === 'due' && !(c.status === 'active' && c.nextVisitDate && c.nextVisitDate <= todayISO())) return false;
@@ -1988,7 +2163,7 @@
                   <h2 class="text-base font-bold text-slate-900 flex items-center gap-1.5">
                     <i data-lucide="${isRV ? 'map-pin' : 'book-open'}" class="w-4 h-4 text-${accent}-600"></i>
                     ${title} 목록
-                    <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold">${list.length}개 · 무제한</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold">${visibleCount}개${hiddenCount > 0 ? ` · 숨김 ${hiddenCount}` : ''}</span>
                   </h2>
                   <p class="text-[11px] text-slate-500 mt-0.5">항목을 눌러 지속 메모·준비 내용·이미지를 추가하세요.</p>
                 </div>
@@ -2014,7 +2189,8 @@
                   ['all', '전체'],
                   ['active', '진행 중'],
                   ['due', '방문 예정·지연'],
-                  ['inactive', '보관']
+                  ['inactive', '보관'],
+                  ...(isRV ? [['hidden', `숨김${hiddenCount > 0 ? ` (${hiddenCount})` : ''}`]] : [])
                 ].map(([val, label]) => `
                   <button data-cfilter="${val}" class="px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition ${filterVal === val ? `bg-${accent}-600 text-white` : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">${label}</button>
                 `).join('')}
@@ -2039,7 +2215,10 @@
                         <div class="flex items-center gap-1.5 flex-wrap">
                           <span class="font-bold text-sm text-slate-900">${escapeHtml(c.name)}</span>
                           ${c.status === 'inactive' ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-semibold">보관</span>' : ''}
+                          ${isRV && c.promotedToBs ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">연구 전환됨</span>' : ''}
+                          ${isRV && c.hidden ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-white font-semibold">숨김</span>' : ''}
                           ${!isRV && c.lesson ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">${escapeHtml(c.lesson)}</span>` : ''}
+                          ${!isRV ? (c.includeInReport !== false ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-semibold">보고 포함</span>` : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 font-semibold">보고 제외</span>`) : ''}
                         </div>
                         ${c.person || c.address ? `<p class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml([c.person, c.address].filter(Boolean).join(' · '))}</p>` : ''}
                       </div>
@@ -2282,38 +2461,61 @@
               <div class="flex flex-wrap items-center gap-2 text-xs">
                 <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-medium">다음 예정일: <strong>${escapeHtml(item.nextVisitDate || '미정')}</strong></span>
                 <button id="btn-quick-next-date" class="px-2.5 py-1 rounded-lg bg-${accent}-50 text-${accent}-700 hover:bg-${accent}-100 font-semibold">+7일 미루기</button>
+                ${isRV ? `
+                  <button type="button" id="btn-promote-to-bs" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm transition">
+                    <i data-lucide="book-open-check" class="w-3.5 h-3.5"></i> ${item.promotedToBs ? '성서 연구로 다시 복사' : '성서 연구로 전환'}
+                  </button>
+                  <button type="button" id="btn-toggle-hide-rv" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-semibold transition ${item.hidden ? 'bg-slate-800 border-slate-800 text-white hover:bg-slate-700' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'}">
+                    <i data-lucide="${item.hidden ? 'eye' : 'eye-off'}" class="w-3.5 h-3.5"></i> ${item.hidden ? '숨김 해제' : '숨기기'}
+                  </button>
+                ` : `
+                  <button type="button" id="btn-toggle-bs-report" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold transition ${item.includeInReport !== false ? 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}">
+                    <i data-lucide="${item.includeInReport !== false ? 'check-square' : 'square'}" class="w-3.5 h-3.5"></i> ${item.includeInReport !== false ? '보고 포함 ✓' : '보고 제외'}
+                  </button>
+                `}
                 ${(item.tags || []).map((tag) => `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">#${escapeHtml(tag)}</span>`).join('')}
               </div>
 
               ${isRV ? (() => {
-                const thisWk = getWeekRangeLabel(0);
+                const off = ui.wkCheckOffset || 0;
+                const selWk = getWeekRangeLabel(off);
                 const checks = item.weeklyChecks || {};
-                const curStatus = checks[thisWk.key] || '';
-                const last4 = [getWeekRangeLabel(-3), getWeekRangeLabel(-2), getWeekRangeLabel(-1), thisWk];
+                const curStatus = checks[selWk.key] || '';
+                const near4 = [getWeekRangeLabel(off - 3), getWeekRangeLabel(off - 2), getWeekRangeLabel(off - 1), selWk];
+                const wkTitle = off === 0 ? '이번 주' : (off < 0 ? `${Math.abs(off)}주 전` : `${off}주 후`);
                 return `
                   <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                     <div class="flex flex-wrap items-center justify-between gap-2">
-                      <span class="text-xs font-bold text-slate-700">이번 주 만남 체크 (${escapeHtml(thisWk.label)})</span>
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="text-xs font-bold text-slate-700">${wkTitle} 만남 체크 (${escapeHtml(selWk.label)})</span>
+                        <div class="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
+                          <button type="button" id="btn-wk-prev" class="px-1.5 py-1 hover:bg-slate-100 text-slate-600" title="이전 주 (지난달 포함)"><i data-lucide="chevron-left" class="w-3.5 h-3.5"></i></button>
+                          ${off !== 0 ? `<button type="button" id="btn-wk-today" class="px-2 py-0.5 text-[10px] font-semibold text-blue-600 hover:bg-blue-50 border-x border-slate-200">이번 주</button>` : ''}
+                          <button type="button" id="btn-wk-next" class="px-1.5 py-1 hover:bg-slate-100 text-slate-600" title="다음 주"><i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></button>
+                        </div>
+                      </div>
                       <div class="flex items-center gap-1.5">
-                        <button type="button" data-wk-check="met" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${curStatus === 'met' ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm' : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-50'}">
+                        <button type="button" data-wk-check="met" data-wk-key="${escapeHtml(selWk.key)}" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${curStatus === 'met' ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm' : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-50'}">
                           만남 ✓
                         </button>
-                        <button type="button" data-wk-check="missed" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${curStatus === 'missed' ? 'bg-amber-500 border-amber-500 text-white shadow-sm' : 'bg-white border-slate-200 text-slate-700 hover:bg-amber-50'}">
+                        <button type="button" data-wk-check="missed" data-wk-key="${escapeHtml(selWk.key)}" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${curStatus === 'missed' ? 'bg-amber-500 border-amber-500 text-white shadow-sm' : 'bg-white border-slate-200 text-slate-700 hover:bg-amber-50'}">
                           미만남 ✗
                         </button>
                       </div>
                     </div>
                     <div class="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-200/70">
-                      <span class="text-[10px] font-semibold text-slate-500">최근 4주:</span>
-                      ${last4.map((w) => {
+                      <span class="text-[10px] font-semibold text-slate-500">눌러서 지난 주도 체크:</span>
+                      ${near4.map((w, i) => {
                         const s = checks[w.key] || '';
+                        const targetOff = off - 3 + i;
+                        const isSel = targetOff === off;
                         const cls = s === 'met'
-                          ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                           : s === 'missed'
-                            ? 'bg-amber-100 text-amber-800 border-amber-200'
-                            : 'bg-white text-slate-400 border-slate-200';
+                            ? 'bg-amber-100 text-amber-800 border-amber-300'
+                            : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-100';
                         const sym = s === 'met' ? '✓' : s === 'missed' ? '✗' : '-';
-                        return `<span class="text-[10px] px-1.5 py-0.5 rounded border font-semibold ${cls}">${escapeHtml(w.label)} ${sym}</span>`;
+                        return `<button type="button" data-wk-cycle="${escapeHtml(w.key)}" data-wk-offset="${targetOff}" class="text-[10px] px-2 py-0.5 rounded border font-semibold transition ${cls} ${isSel ? 'ring-1 ring-blue-500' : ''}" title="클릭하여 만남/미만남/해제 전환">${escapeHtml(w.label)} ${sym}</button>`;
                       }).join('')}
                     </div>
                   </div>
@@ -2376,22 +2578,112 @@
             toast('삭제되었습니다.');
           }, true);
         });
+        const wkPrevBtn = el.querySelector('#btn-wk-prev');
+        if (wkPrevBtn) wkPrevBtn.addEventListener('click', () => {
+          ui.wkCheckOffset = (ui.wkCheckOffset || 0) - 1;
+          renderContactsView(kind);
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+        });
+        const wkNextBtn = el.querySelector('#btn-wk-next');
+        if (wkNextBtn) wkNextBtn.addEventListener('click', () => {
+          ui.wkCheckOffset = (ui.wkCheckOffset || 0) + 1;
+          renderContactsView(kind);
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+        });
+        const wkTodayBtn = el.querySelector('#btn-wk-today');
+        if (wkTodayBtn) wkTodayBtn.addEventListener('click', () => {
+          ui.wkCheckOffset = 0;
+          renderContactsView(kind);
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+        });
         el.querySelectorAll('[data-wk-check]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const val = btn.dataset.wkCheck;
-            const wkKey = getISOWeekKey(todayISO());
+            const wkKey = btn.dataset.wkKey || getISOWeekKey(todayISO());
             if (!item.weeklyChecks) item.weeklyChecks = {};
             if (item.weeklyChecks[wkKey] === val) {
               delete item.weeklyChecks[wkKey];
-              toast('이번 주 체크를 해제했습니다.');
+              toast(`${wkKey} 주간 체크를 해제했습니다.`);
             } else {
               item.weeklyChecks[wkKey] = val;
-              toast(val === 'met' ? '이번 주 만남으로 체크했습니다!' : '이번 주 미만남으로 기록했습니다.', val === 'met' ? 'emerald' : 'amber');
+              toast(val === 'met' ? `${wkKey} 만남으로 체크했습니다!` : `${wkKey} 미만남으로 기록했습니다.`, val === 'met' ? 'emerald' : 'amber');
             }
             saveState();
             renderContactsView(kind);
             if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
           });
+        });
+        el.querySelectorAll('[data-wk-cycle]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const wkKey = btn.dataset.wkCycle;
+            const tOff = parseInt(btn.dataset.wkOffset, 10);
+            if (!isNaN(tOff)) ui.wkCheckOffset = tOff;
+            if (!item.weeklyChecks) item.weeklyChecks = {};
+            const cur = item.weeklyChecks[wkKey] || '';
+            if (!cur) {
+              item.weeklyChecks[wkKey] = 'met';
+              toast(`${wkKey} 만남으로 체크했습니다!`, 'emerald');
+            } else if (cur === 'met') {
+              item.weeklyChecks[wkKey] = 'missed';
+              toast(`${wkKey} 미만남으로 변경했습니다.`, 'amber');
+            } else {
+              delete item.weeklyChecks[wkKey];
+              toast(`${wkKey} 체크를 해제했습니다.`);
+            }
+            saveState();
+            renderContactsView(kind);
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          });
+        });
+
+        const promoteBtn = el.querySelector('#btn-promote-to-bs');
+        if (promoteBtn) promoteBtn.addEventListener('click', () => {
+          openConfirmModal(
+            '성서 연구로 전환',
+            `'${item.name}'의 모든 정보를 성서 연구 탭으로 복사합니다. 기존 재방문 자료는 삭제되지 않고 그대로 보존되며 목록에서 자동으로 '숨김' 처리됩니다(숨김 필터에서 언제든 다시 볼 수 있음). 진행할까요?`,
+            '성서 연구로 전환',
+            () => {
+              const copied = JSON.parse(JSON.stringify(item));
+              copied.id = uid('bs');
+              copied.status = 'active';
+              copied.includeInReport = true;
+              copied.course = copied.course || '';
+              copied.lesson = copied.lesson || '';
+              copied.hidden = false;
+              copied.promotedFromRvAt = todayISO();
+              state.bibleStudies.unshift(copied);
+              item.promotedToBs = true;
+              item.hidden = true;
+              ui.selectedContact = { kind: 'bs', id: copied.id };
+              ui.contactTab = 'visits';
+              saveState();
+              updateNavCounts();
+              switchView('bs', true);
+              toast(`'${copied.name}' 정보를 성서 연구로 복사했고, 기존 재방문은 숨김 보관했습니다!`, 'emerald');
+            }
+          );
+        });
+
+        const toggleHideBtn = el.querySelector('#btn-toggle-hide-rv');
+        if (toggleHideBtn) toggleHideBtn.addEventListener('click', () => {
+          item.hidden = !item.hidden;
+          saveState();
+          updateNavCounts();
+          if (item.hidden && ui.rvFilter !== 'hidden') {
+            ui.selectedContact = null;
+          }
+          renderContactsView(kind);
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          toast(item.hidden ? `'${item.name}' 항목을 숨김 처리했습니다. (숨김 탭에서 다시 보기 가능)` : `'${item.name}' 숨김을 해제했습니다.`, item.hidden ? 'amber' : 'emerald');
+        });
+
+        const toggleReportBtn = el.querySelector('#btn-toggle-bs-report');
+        if (toggleReportBtn) toggleReportBtn.addEventListener('click', () => {
+          item.includeInReport = item.includeInReport === false ? true : false;
+          saveState();
+          renderContactsView(kind);
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          toast(item.includeInReport ? `'${item.name}' 연구를 보고에 포함합니다.` : `'${item.name}' 연구를 보고에서 제외했습니다.`, item.includeInReport ? 'emerald' : 'amber');
         });
 
         const copyAddrBtn = el.querySelector('#btn-copy-address');
