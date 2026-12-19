@@ -6,6 +6,7 @@
   <title>야외 봉사 플래너 — 시간 · 재방문 · 성서 연구 · 대본</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     :root {
       --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif;
@@ -393,10 +394,16 @@
         return {
           settings: {
             publisherName: '',
-            monthlyGoalHours: 0,
-            annualGoalHours: 0,
+            monthlyGoalHours: 50,
+            annualGoalHours: 600,
+            pioneerEnabled: true,
+            pioneerMonthlyGoal: 50,
+            pioneerAnnualGoal: 600,
             syncProvider: 'gdrive',
             syncAccountLabel: '',
+            googleClientId: '',
+            autoSyncEnabled: false,
+            lastCloudSyncAt: '',
             backupReminderDays: 60,
             lastBackupDate: '',
             categories: [
@@ -443,15 +450,334 @@
         }
       }
 
-      function saveState() {
+      let gdriveAutoSyncTimer = null;
+      function saveState(skipCloudSync = false) {
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         } catch (e) {
           toast('저장 공간이 부족할 수 있습니다. 큰 이미지는 줄이거나 백업해 주세요.', 'amber');
         }
+        if (!skipCloudSync && state.settings.autoSyncEnabled && gdrive.accessToken) {
+          clearTimeout(gdriveAutoSyncTimer);
+          gdriveAutoSyncTimer = setTimeout(() => {
+            gdriveUpload(true);
+          }, 3000);
+        }
       }
 
       let state = loadState();
+      if (typeof state.settings.pioneerMonthlyGoal !== 'number') state.settings.pioneerMonthlyGoal = 50;
+      if (typeof state.settings.pioneerAnnualGoal !== 'number') state.settings.pioneerAnnualGoal = 600;
+      if (typeof state.settings.pioneerEnabled !== 'boolean') state.settings.pioneerEnabled = true;
+      if (typeof state.settings.googleClientId !== 'string') state.settings.googleClientId = '';
+      if (typeof state.settings.autoSyncEnabled !== 'boolean') state.settings.autoSyncEnabled = false;
+      if (typeof state.settings.lastCloudSyncAt !== 'string') state.settings.lastCloudSyncAt = '';
+
+      // ---------- Google Drive Real-Time OAuth Sync (drive.file minimal scope) ----------
+      const GDRIVE_FILE_NAME = 'field-service-planner-sync.json';
+      const GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+      const gdrive = {
+        accessToken: null,
+        tokenClient: null,
+        fileId: null,
+        busy: false,
+        statusText: '연결 안 됨'
+      };
+
+      function getGdriveTokenClient() {
+        const cid = (state.settings.googleClientId || '').trim();
+        if (!cid) {
+          toast('먼저 Google OAuth 클라이언트 ID를 입력하고 저장해 주세요.', 'amber');
+          return null;
+        }
+        if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
+          toast('Google 로그인 스크립트를 불러오지 못했습니다. 네트워크를 확인해 주세요.', 'rose');
+          return null;
+        }
+        gdrive.tokenClient = window.google.accounts.oauth2.initTokenClient({
+          client_id: cid,
+          scope: GDRIVE_SCOPE,
+          callback: (resp) => {
+            if (resp && resp.access_token) {
+              gdrive.accessToken = resp.access_token;
+              gdrive.statusText = '연결됨';
+              toast('Google Drive에 연결되었습니다!', 'emerald');
+              if (ui.view === 'sync') {
+                renderSyncView();
+                if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+              }
+            } else {
+              gdrive.statusText = '인증 실패';
+              toast('Google 로그인 인증에 실패했습니다.', 'rose');
+            }
+          },
+          error_callback: () => {
+            gdrive.statusText = '인증 취소/오류';
+            toast('Google 로그인 창이 닫혔거나 오류가 발생했습니다.', 'amber');
+          }
+        });
+        return gdrive.tokenClient;
+      }
+
+      function gdriveConnect() {
+        const client = getGdriveTokenClient();
+        if (!client) return;
+        client.requestAccessToken({ prompt: 'consent' });
+      }
+
+      function gdriveDisconnect() {
+        if (gdrive.accessToken && window.google && window.google.accounts && window.google.accounts.oauth2) {
+          try { window.google.accounts.oauth2.revoke(gdrive.accessToken, () => {}); } catch (e) {}
+        }
+        gdrive.accessToken = null;
+        gdrive.fileId = null;
+        gdrive.statusText = '연결 해제됨';
+        toast('Google Drive 연결을 해제했습니다.');
+        if (ui.view === 'sync') {
+          renderSyncView();
+          if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+        }
+      }
+
+      async function gdriveFindBackupFileId() {
+        const q = encodeURIComponent(`name='${GDRIVE_FILE_NAME}' and trashed=false`);
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&spaces=drive`, {
+          headers: { Authorization: `Bearer ${gdrive.accessToken}` }
+        });
+        if (!res.ok) throw new Error('Drive 파일 검색 실패');
+        const data = await res.json();
+        return (data.files && data.files.length > 0) ? data.files[0].id : null;
+      }
+
+      async function gdriveUpload(silent = false) {
+        if (!gdrive.accessToken || gdrive.busy) return;
+        gdrive.busy = true;
+        gdrive.statusText = '업로드 중...';
+        if (!silent && ui.view === 'sync') renderSyncView();
+        try {
+          if (!gdrive.fileId) gdrive.fileId = await gdriveFindBackupFileId();
+          const boundary = '-------fsp_boundary_314159';
+          const metadata = { name: GDRIVE_FILE_NAME, mimeType: 'application/json' };
+          const bodyData = JSON.stringify(state);
+          const multipart =
+            `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
+            `--${boundary}\r\nContent-Type: application/json\r\n\r\n${bodyData}\r\n--${boundary}--`;
+          const url = gdrive.fileId
+            ? `https://www.googleapis.com/upload/drive/v3/files/${gdrive.fileId}?uploadType=multipart`
+            : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart`;
+          const method = gdrive.fileId ? 'PATCH' : 'POST';
+          const res = await fetch(url, {
+            method,
+            headers: {
+              Authorization: `Bearer ${gdrive.accessToken}`,
+              'Content-Type': `multipart/related; boundary=${boundary}`
+            },
+            body: multipart
+          });
+          if (!res.ok) throw new Error('업로드 오류');
+          const result = await res.json();
+          if (result.id) gdrive.fileId = result.id;
+          state.settings.lastCloudSyncAt = new Date().toLocaleString('ko-KR');
+          state.settings.lastBackupDate = todayISO();
+          saveState(true);
+          gdrive.statusText = '동기화 완료';
+          if (!silent) toast('Google Drive에 실시간 저장했습니다!', 'emerald');
+        } catch (err) {
+          gdrive.statusText = '업로드 실패 (재연결 필요)';
+          if (!silent) toast('Google Drive 저장 실패. 다시 로그인해 주세요.', 'rose');
+        } finally {
+          gdrive.busy = false;
+          if (ui.view === 'sync') {
+            renderSyncView();
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          }
+        }
+      }
+
+      async function gdriveDownload() {
+        if (!gdrive.accessToken || gdrive.busy) return;
+        gdrive.busy = true;
+        gdrive.statusText = '불러오는 중...';
+        if (ui.view === 'sync') renderSyncView();
+        try {
+          const fid = await gdriveFindBackupFileId();
+          if (!fid) {
+            toast('Google Drive에 저장된 백업 파일이 없습니다.', 'amber');
+            gdrive.statusText = '파일 없음';
+            return;
+          }
+          gdrive.fileId = fid;
+          const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fid}?alt=media`, {
+            headers: { Authorization: `Bearer ${gdrive.accessToken}` }
+          });
+          if (!res.ok) throw new Error('다운로드 실패');
+          const parsed = await res.json();
+          const def = buildDefaultState();
+          state = {
+            settings: { ...def.settings, ...(parsed.settings || {}), googleClientId: state.settings.googleClientId || (parsed.settings?.googleClientId || '') },
+            timer: { ...def.timer, ...(parsed.timer || {}) },
+            dailyLogs: Array.isArray(parsed.dailyLogs) ? parsed.dailyLogs : [],
+            events: Array.isArray(parsed.events) ? parsed.events : [],
+            bookmarks: parsed.bookmarks && Array.isArray(parsed.bookmarks.folders) ? parsed.bookmarks : { folders: [], items: [] },
+            returnVisits: Array.isArray(parsed.returnVisits) ? parsed.returnVisits : [],
+            bibleStudies: Array.isArray(parsed.bibleStudies) ? parsed.bibleStudies : [],
+            scripts: Array.isArray(parsed.scripts) ? parsed.scripts : []
+          };
+          state.settings.lastCloudSyncAt = new Date().toLocaleString('ko-KR');
+          saveState(true);
+          gdrive.statusText = '불러오기 완료';
+          renderCurrentView();
+          toast('Google Drive에서 최신 데이터를 불러왔습니다!', 'emerald');
+        } catch (err) {
+          gdrive.statusText = '불러오기 실패';
+          toast('Google Drive 불러오기에 실패했습니다.', 'rose');
+        } finally {
+          gdrive.busy = false;
+          if (ui.view === 'sync') {
+            renderSyncView();
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          }
+        }
+      }
+
+      // ---------- Regular Pioneer Service Year Helpers (Sep ~ Aug, 600h/yr, 50h/mo) ----------
+      function getServiceYearRange(refDateISO = todayISO()) {
+        const y = parseInt(refDateISO.slice(0, 4), 10);
+        const m = parseInt(refDateISO.slice(5, 7), 10);
+        const startYear = m >= 9 ? y : y - 1;
+        const endYear = startYear + 1;
+        const months = [];
+        for (let i = 0; i < 12; i++) {
+          const totalM = 8 + i;
+          const yy = startYear + Math.floor(totalM / 12);
+          const mm = (totalM % 12) + 1;
+          months.push({
+            ym: `${yy}-${String(mm).padStart(2, '0')}`,
+            year: yy,
+            month: mm,
+            label: `${mm}월`
+          });
+        }
+        return {
+          startYear,
+          endYear,
+          startISO: `${startYear}-09-01`,
+          endISO: `${endYear}-08-31`,
+          months
+        };
+      }
+
+      function getPioneerProgress(refDateISO = todayISO(), selectedYM = todayISO().slice(0, 7)) {
+        const sy = getServiceYearRange(selectedYM + '-01');
+        const monthlyGoalH = state.settings.pioneerMonthlyGoal || 50;
+        const annualGoalH = state.settings.pioneerAnnualGoal || 600;
+        const monthlyGoalMin = monthlyGoalH * 60;
+        const annualGoalMin = annualGoalH * 60;
+
+        let ytdMinutes = 0;
+        const monthlyBreakdown = sy.months.map((mo) => {
+          const sum = getMonthSummary(mo.ym);
+          const inRangeToToday = mo.ym <= refDateISO.slice(0, 7);
+          const logsUpToRef = state.dailyLogs.filter((l) => {
+            if (!l.date.startsWith(mo.ym)) return false;
+            if (l.date > refDateISO) return false;
+            const cat = state.settings.categories.find((c) => c.id === l.categoryId);
+            return !cat || cat.includeInReport;
+          });
+          const minToRef = logsUpToRef.reduce((a, b) => a + (b.minutes || 0), 0);
+          if (inRangeToToday) ytdMinutes += minToRef;
+          return {
+            ...mo,
+            minutes: sum.reportMinutes,
+            pct: monthlyGoalMin > 0 ? Math.min(100, Math.round((sum.reportMinutes / monthlyGoalMin) * 100)) : 0
+          };
+        });
+
+        const totalYearMinutes = monthlyBreakdown.reduce((a, b) => a + b.minutes, 0);
+        const selMonthSum = getMonthSummary(selectedYM);
+        const selMonthMinutes = selMonthSum.reportMinutes;
+        const selMonthRemainingMin = Math.max(0, monthlyGoalMin - selMonthMinutes);
+        const selMonthOverMin = Math.max(0, selMonthMinutes - monthlyGoalMin);
+        const selMonthPct = monthlyGoalMin > 0 ? Math.min(100, Math.round((selMonthMinutes / monthlyGoalMin) * 100)) : 0;
+
+        const yearRemainingMin = Math.max(0, annualGoalMin - ytdMinutes);
+        const yearOverMin = Math.max(0, ytdMinutes - annualGoalMin);
+        const yearPct = annualGoalMin > 0 ? Math.min(100, Math.round((ytdMinutes / annualGoalMin) * 100)) : 0;
+
+        const [syY, syM] = selectedYM.split('-').map(Number);
+        const lastDayOfSelMonth = new Date(syY, syM, 0).getDate();
+        const isCurrentMonth = selectedYM === refDateISO.slice(0, 7);
+        const curDay = parseInt(refDateISO.slice(8, 10), 10);
+        const daysLeftInMonth = isCurrentMonth ? Math.max(1, lastDayOfSelMonth - curDay + 1) : lastDayOfSelMonth;
+        const monthDailyPaceMin = selMonthRemainingMin > 0 ? Math.ceil(selMonthRemainingMin / daysLeftInMonth) : 0;
+
+        const syStart = new Date(sy.startISO + 'T00:00:00');
+        const syEnd = new Date(sy.endISO + 'T00:00:00');
+        const refD = new Date(refDateISO + 'T00:00:00');
+        const clampedRef = refD < syStart ? syStart : (refD > syEnd ? syEnd : refD);
+        const totalDaysInSY = Math.max(1, Math.round((syEnd - syStart) / 86400000) + 1);
+        const elapsedDaysInSY = Math.max(0, Math.round((clampedRef - syStart) / 86400000) + 1);
+        const expectedYtdMin = Math.round(annualGoalMin * (elapsedDaysInSY / totalDaysInSY));
+        const paceDiffMin = ytdMinutes - expectedYtdMin;
+
+        return {
+          sy,
+          monthlyGoalH,
+          annualGoalH,
+          selMonthMinutes,
+          selMonthRemainingMin,
+          selMonthOverMin,
+          selMonthPct,
+          daysLeftInMonth,
+          monthDailyPaceMin,
+          ytdMinutes,
+          totalYearMinutes,
+          yearRemainingMin,
+          yearOverMin,
+          yearPct,
+          expectedYtdMin,
+          paceDiffMin,
+          monthlyBreakdown
+        };
+      }
+
+      // ---------- Weekly Return Visit Check Helpers ----------
+      function getISOWeekKey(dateISO = todayISO()) {
+        const d = new Date(dateISO + 'T00:00:00');
+        const dayNum = (d.getDay() + 6) % 7;
+        d.setDate(d.getDate() - dayNum + 3);
+        const firstThu = new Date(d.getFullYear(), 0, 4);
+        const firstDayNum = (firstThu.getDay() + 6) % 7;
+        firstThu.setDate(firstThu.getDate() - firstDayNum + 3);
+        const weekNo = 1 + Math.round((d - firstThu) / (7 * 86400000));
+        return `${d.getFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+      }
+
+      function getWeekRangeLabel(offsetWeeks = 0) {
+        const d = new Date(todayISO() + 'T00:00:00');
+        const dayNum = (d.getDay() + 6) % 7;
+        d.setDate(d.getDate() - dayNum + (offsetWeeks * 7));
+        const mon = new Date(d);
+        const sun = new Date(d);
+        sun.setDate(d.getDate() + 6);
+        const monISO = `${mon.getFullYear()}-${String(mon.getMonth() + 1).padStart(2, '0')}-${String(mon.getDate()).padStart(2, '0')}`;
+        return {
+          key: getISOWeekKey(monISO),
+          label: `${mon.getMonth() + 1}/${mon.getDate()}~${sun.getMonth() + 1}/${sun.getDate()}`
+        };
+      }
+
+      function getPrevMonthYM(ym) {
+        const [y, m] = ym.split('-').map(Number);
+        const d = new Date(y, m - 2, 1);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      }
+
+      function getNextMonthYM(ym) {
+        const [y, m] = ym.split('-').map(Number);
+        const d = new Date(y, m, 1);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      }
 
       // UI Navigation & ephemeral view state
       const ui = {
@@ -958,6 +1284,21 @@
                 <div class="mt-3 h-2.5 rounded-full bg-slate-100 overflow-hidden">
                   <div class="h-full rounded-full bg-blue-600 transition-all" style="width:${pct}%"></div>
                 </div>
+                ${(() => {
+                  const pio = getPioneerProgress(todayStr, ym);
+                  return `
+                    <div class="mt-3 p-2.5 rounded-xl bg-blue-50/70 border border-blue-100 text-[11px] text-blue-900 space-y-1">
+                      <div class="flex justify-between gap-2">
+                        <span>정규 파이오니아 (${parseInt(ym.slice(5), 10)}월 ${pio.monthlyGoalH}h)</span>
+                        <strong class="tabular-nums shrink-0">${pio.selMonthRemainingMin > 0 ? `${formatMinutesKR(pio.selMonthRemainingMin)} 남음` : `달성! (+${formatMinutesKR(pio.selMonthOverMin)})`}</strong>
+                      </div>
+                      <div class="flex justify-between gap-2 text-blue-700">
+                        <span>연도 누적 (${pio.sy.startYear}.9~)</span>
+                        <strong class="tabular-nums shrink-0">${formatMinutesKR(pio.ytdMinutes)} / ${pio.annualGoalH}시간 (${formatMinutesKR(pio.yearRemainingMin)} 남음)</strong>
+                      </div>
+                    </div>
+                  `;
+                })()}
               </div>
 
               <div class="grid grid-cols-3 gap-2.5">
@@ -1177,7 +1518,76 @@
         const selHoliday = getHolidayName(ui.selectedDate);
         const selTotal = selLogs.reduce((a, b) => a + (b.minutes || 0), 0);
 
+        const pio = getPioneerProgress(todayISO(), ui.calMonth);
+        const maxBarMin = Math.max(pio.monthlyGoalH * 60, ...pio.monthlyBreakdown.map((b) => b.minutes), 60);
+
         el.innerHTML = `
+          <!-- Regular Pioneer Progress Banner (Sep~Aug 600h & Monthly 50h) -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-5 bg-white rounded-2xl border border-blue-200/80 p-4 sm:p-5 shadow-sm space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700">
+                  <i data-lucide="target" class="w-4 h-4"></i> 정규 파이오니아 · ${month}월 목표
+                </span>
+                <span class="text-xs font-bold px-2 py-0.5 rounded-full ${pio.selMonthRemainingMin === 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'} tabular-nums">${pio.selMonthPct}%</span>
+              </div>
+              <div class="flex items-end justify-between gap-2">
+                <div>
+                  <p class="text-2xl font-bold text-slate-900 tabular-nums">${formatMinutesKR(pio.selMonthMinutes)}</p>
+                  <p class="text-xs text-slate-500 mt-0.5">${pio.monthlyGoalH}시간 목표 기준</p>
+                </div>
+                <div class="text-right">
+                  ${pio.selMonthRemainingMin > 0
+                    ? `<p class="text-sm font-bold text-rose-600 tabular-nums">${formatMinutesKR(pio.selMonthRemainingMin)} 남음</p>
+                       <p class="text-[11px] text-slate-500">남은 ${pio.daysLeftInMonth}일 · 하루 약 ${formatMinutesKR(pio.monthDailyPaceMin)}</p>`
+                    : `<p class="text-sm font-bold text-emerald-600 tabular-nums">목표 달성! (+${formatMinutesKR(pio.selMonthOverMin)})</p>`}
+                </div>
+              </div>
+              <div class="h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                <div class="h-full rounded-full ${pio.selMonthRemainingMin === 0 ? 'bg-emerald-500' : 'bg-blue-600'} transition-all" style="width:${pio.selMonthPct}%"></div>
+              </div>
+            </div>
+
+            <div class="lg:col-span-7 bg-white rounded-2xl border border-indigo-200/80 p-4 sm:p-5 shadow-sm space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700">
+                  <i data-lucide="calendar-range" class="w-4 h-4"></i> 1년 봉사 연도 (${pio.sy.startYear}년 9월 ~ ${pio.sy.endYear}년 8월)
+                </span>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${pio.paceDiffMin >= 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'} tabular-nums">
+                  ${pio.paceDiffMin >= 0 ? `권장 진도보다 +${formatMinutesKR(pio.paceDiffMin)} 앞섬` : `권장 진도보다 ${formatMinutesKR(Math.abs(pio.paceDiffMin))} 부족`}
+                </span>
+              </div>
+              <div class="flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <p class="text-2xl font-bold text-slate-900 tabular-nums">${formatMinutesKR(pio.ytdMinutes)} <span class="text-sm font-medium text-slate-400">/ ${pio.annualGoalH}시간</span></p>
+                  <p class="text-xs text-slate-500 mt-0.5">${pio.sy.startYear}년 9월 1일 ~ ${todayISO()} 누적 (${pio.yearPct}%)</p>
+                </div>
+                <div class="text-right">
+                  ${pio.yearRemainingMin > 0
+                    ? `<p class="text-sm font-bold text-indigo-700 tabular-nums">8월까지 ${formatMinutesKR(pio.yearRemainingMin)} 남음</p>`
+                    : `<p class="text-sm font-bold text-emerald-600 tabular-nums">연간 목표 달성! (+${formatMinutesKR(pio.yearOverMin)})</p>`}
+                </div>
+              </div>
+              <div class="h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                <div class="h-full rounded-full ${pio.yearRemainingMin === 0 ? 'bg-emerald-500' : 'bg-indigo-600'} transition-all" style="width:${pio.yearPct}%"></div>
+              </div>
+              <div class="grid grid-cols-12 gap-1 pt-2 items-end h-20">
+                ${pio.monthlyBreakdown.map((b) => {
+                  const barH = b.minutes > 0 ? Math.max(8, Math.round((b.minutes / maxBarMin) * 52)) : 3;
+                  const isSel = b.ym === ui.calMonth;
+                  const hrs = b.minutes > 0 ? (b.minutes / 60).toFixed(b.minutes % 60 === 0 ? 0 : 1) : '';
+                  return `
+                    <button type="button" data-sy-month="${b.ym}" class="flex flex-col items-center justify-end gap-0.5 group" title="${b.year}년 ${b.month}월: ${formatMinutesKR(b.minutes)}">
+                      <span class="text-[9px] text-slate-500 tabular-nums leading-none h-3">${hrs}</span>
+                      <div class="w-full rounded-t ${isSel ? 'bg-blue-600' : b.minutes >= pio.monthlyGoalH * 60 ? 'bg-emerald-500' : b.minutes > 0 ? 'bg-indigo-400' : 'bg-slate-200'} group-hover:opacity-80 transition" style="height:${barH}px"></div>
+                      <span class="text-[9px] ${isSel ? 'font-bold text-blue-700' : 'text-slate-500'}">${b.label}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <!-- Monthly Calendar -->
             <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
@@ -1338,6 +1748,13 @@
               if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
               toast('일정을 삭제했습니다.');
             }, true);
+          });
+        });
+        el.querySelectorAll('[data-sy-month]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ui.calMonth = btn.dataset.syMonth;
+            renderCalendarView();
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
           });
         });
         el.querySelectorAll('[data-cal-date]').forEach((btn) => {
@@ -1575,9 +1992,16 @@
                   </h2>
                   <p class="text-[11px] text-slate-500 mt-0.5">항목을 눌러 지속 메모·준비 내용·이미지를 추가하세요.</p>
                 </div>
-                <button id="btn-add-contact" class="px-3 py-2 rounded-xl bg-${accent}-600 hover:bg-${accent}-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1 shrink-0 shadow-sm">
-                  <i data-lucide="plus" class="w-4 h-4"></i> 추가
-                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  ${isRV ? `
+                    <button id="btn-rv-stats" class="px-2.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold flex items-center gap-1 transition" title="월별 증감 및 업종(태그)별 통계">
+                      <i data-lucide="bar-chart-2" class="w-3.5 h-3.5"></i> 통계
+                    </button>
+                  ` : ''}
+                  <button id="btn-add-contact" class="px-3 py-2 rounded-xl bg-${accent}-600 hover:bg-${accent}-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1 shrink-0 shadow-sm">
+                    <i data-lucide="plus" class="w-4 h-4"></i> 추가
+                  </button>
+                </div>
               </div>
 
               <div class="relative">
@@ -1628,13 +2052,28 @@
                       </div>
                     ` : ''}
 
-                    <div class="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-                      <div class="flex items-center gap-2.5">
-                        <span class="flex items-center gap-1"><i data-lucide="history" class="w-3 h-3"></i>기록 ${c.visits?.length || 0}회</span>
-                        ${totalImgs > 0 ? `<span class="flex items-center gap-1"><i data-lucide="image" class="w-3 h-3"></i>${totalImgs}장</span>` : ''}
+                    ${isRV ? (() => {
+                      const wk = getISOWeekKey(todayISO());
+                      const st = (c.weeklyChecks && c.weeklyChecks[wk]) || '';
+                      return `
+                        <div class="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                          <div class="flex items-center gap-2 flex-wrap">
+                            <span class="flex items-center gap-1"><i data-lucide="history" class="w-3 h-3"></i>${c.visits?.length || 0}회</span>
+                            ${totalImgs > 0 ? `<span class="flex items-center gap-1"><i data-lucide="image" class="w-3 h-3"></i>${totalImgs}장</span>` : ''}
+                            ${st === 'met' ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-bold text-[10px]">이번주 만남 ✓</span>' : st === 'missed' ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">이번주 미만남</span>' : ''}
+                          </div>
+                          ${c.nextVisitDate ? `<span class="shrink-0 ${c.nextVisitDate < todayISO() ? 'text-rose-600 font-semibold' : ''}">다음: ${escapeHtml(c.nextVisitDate)}</span>` : ''}
+                        </div>
+                      `;
+                    })() : `
+                      <div class="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                        <div class="flex items-center gap-2.5">
+                          <span class="flex items-center gap-1"><i data-lucide="history" class="w-3 h-3"></i>기록 ${c.visits?.length || 0}회</span>
+                          ${totalImgs > 0 ? `<span class="flex items-center gap-1"><i data-lucide="image" class="w-3 h-3"></i>${totalImgs}장</span>` : ''}
+                        </div>
+                        ${c.nextVisitDate ? `<span class="${c.nextVisitDate < todayISO() ? 'text-rose-600 font-semibold' : ''}">다음: ${escapeHtml(c.nextVisitDate)}</span>` : ''}
                       </div>
-                      ${c.nextVisitDate ? `<span class="${c.nextVisitDate < todayISO() ? 'text-rose-600 font-semibold' : ''}">다음: ${escapeHtml(c.nextVisitDate)}</span>` : ''}
-                    </div>
+                    `}
                   </button>
                 `;
               }).join('')}
@@ -1663,6 +2102,8 @@
 
         // Bind List Listeners
         el.querySelector('#btn-add-contact').addEventListener('click', () => openContactFormModal(kind));
+        const rvStatsBtn = el.querySelector('#btn-rv-stats');
+        if (rvStatsBtn) rvStatsBtn.addEventListener('click', () => openRvStatsModal(todayISO().slice(0, 7)));
         const emptyAdd = el.querySelector('#btn-empty-add');
         if (emptyAdd) emptyAdd.addEventListener('click', () => openContactFormModal(kind));
         const searchInput = el.querySelector('#contact-search');
@@ -1844,6 +2285,41 @@
                 ${(item.tags || []).map((tag) => `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">#${escapeHtml(tag)}</span>`).join('')}
               </div>
 
+              ${isRV ? (() => {
+                const thisWk = getWeekRangeLabel(0);
+                const checks = item.weeklyChecks || {};
+                const curStatus = checks[thisWk.key] || '';
+                const last4 = [getWeekRangeLabel(-3), getWeekRangeLabel(-2), getWeekRangeLabel(-1), thisWk];
+                return `
+                  <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <span class="text-xs font-bold text-slate-700">이번 주 만남 체크 (${escapeHtml(thisWk.label)})</span>
+                      <div class="flex items-center gap-1.5">
+                        <button type="button" data-wk-check="met" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${curStatus === 'met' ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm' : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-50'}">
+                          만남 ✓
+                        </button>
+                        <button type="button" data-wk-check="missed" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${curStatus === 'missed' ? 'bg-amber-500 border-amber-500 text-white shadow-sm' : 'bg-white border-slate-200 text-slate-700 hover:bg-amber-50'}">
+                          미만남 ✗
+                        </button>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-200/70">
+                      <span class="text-[10px] font-semibold text-slate-500">최근 4주:</span>
+                      ${last4.map((w) => {
+                        const s = checks[w.key] || '';
+                        const cls = s === 'met'
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                          : s === 'missed'
+                            ? 'bg-amber-100 text-amber-800 border-amber-200'
+                            : 'bg-white text-slate-400 border-slate-200';
+                        const sym = s === 'met' ? '✓' : s === 'missed' ? '✗' : '-';
+                        return `<span class="text-[10px] px-1.5 py-0.5 rounded border font-semibold ${cls}">${escapeHtml(w.label)} ${sym}</span>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                `;
+              })() : ''}
+
               ${(item.address || item.naverMapUrl || item.name) ? `
                 <div class="flex flex-wrap items-center gap-1.5 pt-1">
                   <a href="${escapeHtml(getNaverMapWebUrl(getNaverMapQuery(item), item.naverMapUrl))}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm" title="네이버 지도 웹/앱으로 위치 보기">
@@ -1900,6 +2376,24 @@
             toast('삭제되었습니다.');
           }, true);
         });
+        el.querySelectorAll('[data-wk-check]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const val = btn.dataset.wkCheck;
+            const wkKey = getISOWeekKey(todayISO());
+            if (!item.weeklyChecks) item.weeklyChecks = {};
+            if (item.weeklyChecks[wkKey] === val) {
+              delete item.weeklyChecks[wkKey];
+              toast('이번 주 체크를 해제했습니다.');
+            } else {
+              item.weeklyChecks[wkKey] = val;
+              toast(val === 'met' ? '이번 주 만남으로 체크했습니다!' : '이번 주 미만남으로 기록했습니다.', val === 'met' ? 'emerald' : 'amber');
+            }
+            saveState();
+            renderContactsView(kind);
+            if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+          });
+        });
+
         const copyAddrBtn = el.querySelector('#btn-copy-address');
         if (copyAddrBtn) copyAddrBtn.addEventListener('click', () => {
           copyText(item.address).then(() => toast('주소를 클립보드에 복사했습니다.', 'emerald'));
@@ -2022,6 +2516,118 @@
         // Lightbox buttons
         el.querySelectorAll('[data-lightbox-src]').forEach((btn) => {
           btn.addEventListener('click', () => openLightbox(btn.dataset.lightboxSrc, btn.dataset.lightboxCap || ''));
+        });
+      }
+
+      function openRvStatsModal(targetYM) {
+        const prevYM = getPrevMonthYM(targetYM);
+        const countVisitsInMonth = (ym) => {
+          let metVisits = 0;
+          let totalAttempts = 0;
+          const tagCounts = {};
+          state.returnVisits.forEach((c) => {
+            const visits = (c.visits || []).filter((v) => v.date && v.date.startsWith(ym));
+            if (visits.length === 0) return;
+            totalAttempts += visits.length;
+            const valid = visits.filter((v) => v.type !== '부재·연락 실패' && v.type !== '비종교적 대화');
+            metVisits += valid.length;
+            if (valid.length > 0) {
+              const tags = (c.tags && c.tags.length > 0) ? c.tags : ['태그 없음'];
+              tags.forEach((t) => {
+                tagCounts[t] = (tagCounts[t] || 0) + valid.length;
+              });
+            }
+          });
+          return { metVisits, totalAttempts, tagCounts };
+        };
+
+        const cur = countVisitsInMonth(targetYM);
+        const prev = countVisitsInMonth(prevYM);
+        const diff = cur.metVisits - prev.metVisits;
+        const pctDiff = prev.metVisits > 0
+          ? Math.round((diff / prev.metVisits) * 100)
+          : (cur.metVisits > 0 ? 100 : 0);
+
+        let wkMet = 0;
+        let wkMissed = 0;
+        state.returnVisits.forEach((c) => {
+          Object.entries(c.weeklyChecks || {}).forEach(([wkKey, val]) => {
+            if (wkKey.startsWith(targetYM.slice(0, 4))) {
+              if (val === 'met') wkMet++;
+              else if (val === 'missed') wkMissed++;
+            }
+          });
+        });
+
+        const sortedTags = Object.entries(cur.tagCounts).sort((a, b) => b[1] - a[1]);
+        const maxTagCount = sortedTags.length > 0 ? sortedTags[0][1] : 1;
+        const totalTagHits = sortedTags.reduce((a, b) => a + b[1], 0) || 1;
+        const [yStr, mStr] = targetYM.split('-');
+
+        openModal(`
+          <div class="p-5 space-y-4 overflow-y-auto">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="bar-chart-2" class="w-5 h-5 text-indigo-600"></i> 월별 재방문 통계
+              </h3>
+              <button type="button" id="rvs-close" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="flex items-center justify-center gap-3">
+              <button type="button" id="rvs-prev" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+              <span class="text-base font-bold text-slate-900 min-w-[110px] text-center">${yStr}년 ${parseInt(mStr, 10)}월</span>
+              <button type="button" id="rvs-next" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div class="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-100">
+                <p class="text-[11px] font-semibold text-indigo-700">이번 달 재방문</p>
+                <p class="text-2xl font-bold text-indigo-900 tabular-nums mt-0.5">${cur.metVisits}<span class="text-xs font-normal ml-0.5">건</span></p>
+                <p class="text-[11px] text-indigo-600 mt-0.5">전체 시도 ${cur.totalAttempts}회</p>
+              </div>
+              <div class="p-3.5 rounded-2xl ${diff > 0 ? 'bg-emerald-50 border-emerald-100' : diff < 0 ? 'bg-rose-50 border-rose-100' : 'bg-slate-50 border-slate-200'} border">
+                <p class="text-[11px] font-semibold text-slate-600">지난 달(${parseInt(prevYM.slice(5), 10)}월: ${prev.metVisits}건) 대비</p>
+                <p class="text-2xl font-bold tabular-nums mt-0.5 ${diff > 0 ? 'text-emerald-700' : diff < 0 ? 'text-rose-600' : 'text-slate-700'}">
+                  ${diff > 0 ? `▲ +${diff}건` : diff < 0 ? `▼ ${diff}건` : '— 동일'}
+                </p>
+                <p class="text-[11px] mt-0.5 ${diff > 0 ? 'text-emerald-700' : diff < 0 ? 'text-rose-600' : 'text-slate-500'}">
+                  ${diff === 0 ? '증감 없음' : `${diff > 0 ? '+' : ''}${pctDiff}%`}
+                </p>
+              </div>
+            </div>
+            <div class="space-y-2.5 pt-2 border-t border-slate-100">
+              <h4 class="text-xs font-bold text-slate-700">업종(태그)별 재방문 통계</h4>
+              ${sortedTags.length === 0 ? `
+                <p class="text-xs text-slate-400 py-4 text-center">이번 달 기록된 재방문(태그) 통계가 없습니다.</p>
+              ` : `
+                <div class="space-y-2">
+                  ${sortedTags.map(([tag, cnt]) => {
+                    const wPct = Math.max(6, Math.round((cnt / maxTagCount) * 100));
+                    const share = Math.round((cnt / totalTagHits) * 100);
+                    return `
+                      <div class="space-y-1">
+                        <div class="flex justify-between text-xs">
+                          <span class="font-semibold text-slate-800">#${escapeHtml(tag)}</span>
+                          <span class="text-slate-600 tabular-nums">${cnt}회 (${share}%)</span>
+                        </div>
+                        <div class="h-2 rounded-full bg-slate-100 overflow-hidden">
+                          <div class="h-full rounded-full bg-indigo-500" style="width:${wPct}%"></div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `}
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+              <span class="font-semibold text-slate-700">${yStr}년 주간 만남 체크 누적</span>
+              <span class="tabular-nums">
+                <strong class="text-emerald-700">만남 ${wkMet}회</strong> · <strong class="text-amber-700">미만남 ${wkMissed}회</strong>
+              </span>
+            </div>
+          </div>
+        `, (panel) => {
+          panel.querySelector('#rvs-close').addEventListener('click', closeModal);
+          panel.querySelector('#rvs-prev').addEventListener('click', () => openRvStatsModal(prevYM));
+          panel.querySelector('#rvs-next').addEventListener('click', () => openRvStatsModal(getNextMonthYM(targetYM)));
         });
       }
 
@@ -3057,12 +3663,53 @@ ${renderLevel(null, '  ')}</DL><p>
                 </button>
               </div>
 
-              <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs text-slate-700 leading-relaxed">
-                <p class="font-bold text-slate-900">현재 ${providerName} 백업·복원 상태</p>
-                <p>마지막 백업일: <strong>${escapeHtml(st.lastBackupDate || '아직 백업 기록 없음')}</strong></p>
-                <p class="text-slate-500">아래 버튼으로 전체 데이터(시간 기록·재방문·성서 연구·이미지·대본)를 JSON 파일로 내려받아 ${providerName}의 전용 폴더에 올리면 기기 간 안전하게 옮길 수 있습니다.</p>
-                <p class="text-slate-500">자동 OAuth 실시간 동기화 기능은 별도 배포 환경(Google Drive API / Microsoft Graph API Client ID 등록)에서 활성화됩니다.</p>
-              </div>
+              ${st.syncProvider === 'gdrive' ? `
+                <div class="rounded-2xl bg-blue-50/70 border border-blue-200 p-4 space-y-3 text-xs text-slate-700">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="font-bold text-blue-900 flex items-center gap-1.5">
+                      <span class="w-2.5 h-2.5 rounded-full ${gdrive.accessToken ? 'bg-emerald-500' : 'bg-slate-400'}"></span>
+                      Google Drive 실시간 동기화 · ${escapeHtml(gdrive.statusText)}
+                    </p>
+                    ${st.lastCloudSyncAt ? `<span class="text-[11px] text-blue-700">최근 동기화: ${escapeHtml(st.lastCloudSyncAt)}</span>` : ''}
+                  </div>
+                  <div class="space-y-1.5">
+                    <label class="block font-semibold text-slate-700">Google OAuth 클라이언트 ID</label>
+                    <div class="flex gap-2">
+                      <input id="gdrive-client-id" type="text" value="${escapeHtml(st.googleClientId || '')}" placeholder="예: 1234567890-xxxx.apps.googleusercontent.com" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-blue-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                      <button type="button" id="btn-save-cid" class="px-3 py-2 rounded-xl bg-slate-900 text-white font-semibold shrink-0">저장</button>
+                    </div>
+                    <p class="text-[11px] text-blue-800/90 leading-snug">
+                      Google Cloud Console → OAuth 클라이언트 ID(웹 애플리케이션) → 승인된 JavaScript 원본에 <strong>https://dailyshiny45-stack.github.io</strong> 등록 후 발급받은 ID를 붙여넣으세요. (<code>drive.file</code> 최소 권한)
+                    </p>
+                  </div>
+                  <label class="flex items-center gap-2 cursor-pointer select-none pt-1">
+                    <input id="chk-auto-sync" type="checkbox" ${st.autoSyncEnabled ? 'checked' : ''} class="w-4 h-4 accent-blue-600" />
+                    <span class="font-semibold text-slate-800">연결된 상태에서 데이터 변경 시 3초 후 자동 저장</span>
+                  </label>
+                  <div class="flex flex-wrap gap-2 pt-1">
+                    ${!gdrive.accessToken ? `
+                      <button type="button" id="btn-gdrive-connect" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center gap-1.5">
+                        <i data-lucide="log-in" class="w-4 h-4"></i> Google 로그인 및 연결
+                      </button>
+                    ` : `
+                      <button type="button" id="btn-gdrive-upload" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center gap-1.5">
+                        <i data-lucide="cloud-upload" class="w-4 h-4"></i> 지금 Drive에 저장
+                      </button>
+                      <button type="button" id="btn-gdrive-download" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1.5">
+                        <i data-lucide="cloud-download" class="w-4 h-4"></i> Drive에서 불러오기
+                      </button>
+                      <button type="button" id="btn-gdrive-disconnect" class="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold">연결 해제</button>
+                    `}
+                  </div>
+                </div>
+              ` : `
+                <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs text-slate-700 leading-relaxed">
+                  <p class="font-bold text-slate-900">현재 ${providerName} 백업·복원 상태</p>
+                  <p>마지막 백업일: <strong>${escapeHtml(st.lastBackupDate || '아직 백업 기록 없음')}</strong></p>
+                  <p class="text-slate-500">아래 버튼으로 전체 데이터를 JSON 파일로 내려받아 ${providerName} 전용 폴더에 올리면 기기 간 안전하게 옮길 수 있습니다.</p>
+                </div>
+              `}
+              <div class="text-[11px] text-slate-500">수동 JSON 백업 (마지막 백업일: <strong>${escapeHtml(st.lastBackupDate || '없음')}</strong>)</div>
 
               <div class="flex flex-wrap gap-2.5">
                 <button id="btn-export-json" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2">
@@ -3086,13 +3733,17 @@ ${renderLevel(null, '  ')}</DL><p>
               <form id="settings-form" class="space-y-3">
                 <div class="grid grid-cols-2 gap-3">
                   <div>
-                    <label class="block text-xs font-semibold text-slate-600 mb-1">월간 목표 (시간)</label>
-                    <input type="number" name="monthlyGoalHours" min="0" max="200" value="${st.monthlyGoalHours}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm tabular-nums" />
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">월간 목표 (시간 · 기본 50)</label>
+                    <input type="number" name="monthlyGoalHours" min="0" max="200" value="${st.pioneerMonthlyGoal ?? st.monthlyGoalHours}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm tabular-nums" />
                   </div>
                   <div>
-                    <label class="block text-xs font-semibold text-slate-600 mb-1">백업 알림 주기 (일)</label>
-                    <input type="number" name="backupReminderDays" min="7" max="365" value="${st.backupReminderDays}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm tabular-nums" />
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">연간 목표 (9~8월 · 기본 600)</label>
+                    <input type="number" name="annualGoalHours" min="0" max="2000" value="${st.pioneerAnnualGoal ?? 600}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm tabular-nums" />
                   </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">백업 알림 주기 (일)</label>
+                  <input type="number" name="backupReminderDays" min="7" max="365" value="${st.backupReminderDays}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm tabular-nums" />
                 </div>
 
                 <div class="pt-2 border-t border-slate-100 space-y-2">
@@ -3130,6 +3781,27 @@ ${renderLevel(null, '  ')}</DL><p>
             toast(`${btn.dataset.provider === 'gdrive' ? 'Google Drive' : 'Microsoft OneDrive'}를 기본 동기화 대상으로 선택했습니다.`);
           });
         });
+
+        const saveCidBtn = el.querySelector('#btn-save-cid');
+        if (saveCidBtn) saveCidBtn.addEventListener('click', () => {
+          state.settings.googleClientId = (el.querySelector('#gdrive-client-id')?.value || '').trim();
+          saveState(true);
+          toast('Google OAuth 클라이언트 ID를 저장했습니다.', 'emerald');
+        });
+        const autoSyncChk = el.querySelector('#chk-auto-sync');
+        if (autoSyncChk) autoSyncChk.addEventListener('change', (e) => {
+          state.settings.autoSyncEnabled = e.target.checked;
+          saveState(true);
+          toast(e.target.checked ? '자동 동기화를 켰습니다.' : '자동 동기화를 껐습니다.');
+        });
+        const gConnectBtn = el.querySelector('#btn-gdrive-connect');
+        if (gConnectBtn) gConnectBtn.addEventListener('click', gdriveConnect);
+        const gUploadBtn = el.querySelector('#btn-gdrive-upload');
+        if (gUploadBtn) gUploadBtn.addEventListener('click', () => gdriveUpload(false));
+        const gDownloadBtn = el.querySelector('#btn-gdrive-download');
+        if (gDownloadBtn) gDownloadBtn.addEventListener('click', gdriveDownload);
+        const gDisconnectBtn = el.querySelector('#btn-gdrive-disconnect');
+        if (gDisconnectBtn) gDisconnectBtn.addEventListener('click', gdriveDisconnect);
 
         el.querySelector('#btn-export-json').addEventListener('click', () => {
           state.settings.lastBackupDate = todayISO();
@@ -3203,7 +3875,12 @@ ${renderLevel(null, '  ')}</DL><p>
         el.querySelector('#settings-form').addEventListener('submit', (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
-          state.settings.monthlyGoalHours = Math.max(0, parseInt(fd.get('monthlyGoalHours'), 10) || 0);
+          const mg = Math.max(0, parseInt(fd.get('monthlyGoalHours'), 10) || 0);
+          const ag = Math.max(0, parseInt(fd.get('annualGoalHours'), 10) || 600);
+          state.settings.monthlyGoalHours = mg;
+          state.settings.pioneerMonthlyGoal = mg;
+          state.settings.annualGoalHours = ag;
+          state.settings.pioneerAnnualGoal = ag;
           state.settings.backupReminderDays = Math.max(7, parseInt(fd.get('backupReminderDays'), 10) || 60);
           state.settings.categories = state.settings.categories.map((c, idx) => ({
             ...c,
